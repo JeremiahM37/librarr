@@ -1,4 +1,6 @@
-export type WantedLocale = "en" | "ru";
+import type { Locale } from "./index";
+
+export type WantedLocale = Locale;
 
 export const wantedText: Record<WantedLocale, Record<string, string>> = {
   en: {
@@ -35,6 +37,24 @@ export const wantedText: Record<WantedLocale, Record<string, string>> = {
     author_baseline: "записана база ({seen} работ)",
     author_new: "{count} новых",
     author_added: "{count} добавлено в желаемое",
+  },
+  fr: {
+    wanted_intro:
+      "Les livres que librarr continue de chercher, et maintient à la qualité demandée par leur profil.",
+    wanted_search_now: "Rechercher maintenant",
+    wanted_explain: "Pourquoi ?",
+    wanted_monitored: "Surveillé",
+    wanted_state_missing: "Manquant",
+    wanted_state_upgrade: "Amélioration souhaitée",
+    wanted_state_downloading: "En téléchargement",
+    wanted_state_satisfied: "Satisfait",
+    wanted_state_unmonitored: "Non surveillé",
+    dry_run: "[simulation]",
+    author_checked: "{author} vérifié : {summary}",
+    author_baseline:
+      "référence enregistrée ({seen} œuvres), les nouvelles parutions seront détectées à partir de maintenant",
+    author_new: "{count} nouvelles",
+    author_added: "{count} ajoutées aux souhaits",
   },
 };
 
