@@ -78,6 +78,25 @@ def test_mobile_search_and_settings_keep_controls_on_screen(app,page):
 
 
 
+def test_result_titles_are_shown_whole(app,page):
+    """Release names have no spaces, so nothing but the card makes them wrap."""
+    title='Les.Miserables.Tome.1.Fantine.Victor.Hugo.1862.FR.[EPUB]-NOTAG'
+    Lookups(page)
+    fulfilled_search(page,[cover_row(0,title=title,in_library=True)])
+    for width in (320,375,1440):
+        page.set_viewport_size({'width':width,'height':812})
+        page.goto(app['base'],wait_until='networkidle')
+        search_for(page)
+        heading=page.locator('.book-card h3')
+        expect(heading).to_have_text(title)
+        hidden=heading.evaluate("""h => {
+            const text=document.createRange(); text.selectNodeContents(h);
+            const right=Math.max(...[...text.getClientRects()].map(r => r.right));
+            return {right:right-h.getBoundingClientRect().right, below:h.scrollHeight-h.clientHeight};
+        }""")
+        assert hidden['right']<=1 and hidden['below']<=1
+
+
 PNG='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
 
