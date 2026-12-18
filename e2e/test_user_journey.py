@@ -238,7 +238,6 @@ def test_edition_metadata_badges_render(ui):
     assert page.locator(".result-language").inner_text().strip().lower() == "en"
     assert page.locator(".result-year").inner_text().strip() == "2012"
     assert page.locator(".result-publisher").inner_text().strip() == "Hyperion Book CH"
-    # The publisher is truncated by CSS, so the full imprint lives in the tooltip.
     assert page.locator(".result-publisher").get_attribute("title") == "Hyperion Book CH"
     assert page.locator(".result-copies").count() == 0, "single copy must not show a count"
 

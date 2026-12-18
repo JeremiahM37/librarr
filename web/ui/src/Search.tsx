@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   lookupCover,
@@ -74,11 +74,11 @@ function Cover({
   const [loadedURL, setLoadedURL] = useState("");
   const showImage = !!url && url !== failedURL;
   return (
-    <div className="relative">
+    <div className="relative shrink-0 overflow-hidden w-24 h-36 m-3 mr-0 rounded-lg sm:w-full sm:h-48 sm:m-0 sm:rounded-none">
       {showImage && (
         <img
           src={url}
-          className="w-full h-48 object-cover"
+          className="w-full h-full object-cover"
           alt=""
           loading="lazy"
           onLoad={() => setLoadedURL(url)}
@@ -88,12 +88,26 @@ function Cover({
       {/* Covers the image until it has loaded, so a slow one never leaves the card blank. */}
       {loadedURL !== url || !showImage ? (
         <div
-          className={`cover-placeholder w-full h-48 bg-gradient-to-br from-indigo-600 to-purple-700${showImage ? " absolute inset-0" : ""}`}
+          className={`cover-placeholder w-full h-full bg-gradient-to-br from-indigo-600 to-purple-700${showImage ? " absolute inset-0" : ""}`}
         >
           {result.title.charAt(0).toUpperCase()}
         </div>
       ) : null}
     </div>
+  );
+}
+// Release names often have no spaces ("Some.Book.2024.FR.EPUB"): let them wrap
+// after a separator instead of running past the edge of the card.
+function wrappable(title: string) {
+  return title.split(/([._]+)/).map((part, i) =>
+    i % 2 ? (
+      <Fragment key={i}>
+        {part}
+        <wbr />
+      </Fragment>
+    ) : (
+      part
+    ),
   );
 }
 export function Search({
@@ -527,7 +541,7 @@ export function Search({
       )}
       {results.length > 0 && (
         <div id="search-sort-bar" className="flex flex-wrap gap-2 items-center">
-          <span id="search-result-count">
+          <span id="search-result-count" className="w-full sm:w-auto">
             {t("n_results", { n: results.length })}
           </span>
           {(["relevance", "seeders", "size"] as const).map((mode) => (
@@ -545,40 +559,43 @@ export function Search({
       )}
       <div
         id="search-results"
-        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-4"
+        className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-4"
       >
         {rendered.map((result, index) => {
           const outcome = outcomes[keyOf(result)];
           return (
             <article
-              className="book-card bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col"
+              className="book-card relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex sm:flex-col"
               key={`${keyOf(result)}:${index}`}
             >
-              <div className="relative">
-                <Cover result={result} lookedUp={covers[keyOf(result)]} />
-                <span className="absolute top-2 left-2 bg-slate-800 text-white text-xs px-2 py-1 rounded">
-                  {result.source}
-                </span>
-                {result.in_library && (
-                  <span
-                    className="result-in-library absolute top-2 right-2 bg-emerald-600 text-white px-2 py-1 rounded text-xs"
-                    title={t("in_library_title", {
-                      title: result.library_title || result.title,
-                    })}
-                  >
-                    {t("in_library")}
+              <Cover result={result} lookedUp={covers[keyOf(result)]} />
+              <div className="p-3 flex-1 min-w-0 flex flex-col gap-2">
+                {/* Beside the cover on phones, over it on wider screens. */}
+                <div className="flex flex-wrap items-start gap-1 text-xs text-white sm:absolute sm:inset-x-2 sm:top-2 sm:justify-between">
+                  <span className="bg-slate-800 px-2 py-1 rounded">
+                    {result.source}
                   </span>
-                )}
-              </div>
-              <div className="p-3 flex-1 flex flex-col gap-2">
+                  {result.in_library && (
+                    <span
+                      className="result-in-library bg-emerald-600 px-2 py-1 rounded"
+                      title={t("in_library_title", {
+                        title: result.library_title || result.title,
+                      })}
+                    >
+                      {t("in_library")}
+                    </span>
+                  )}
+                </div>
                 <h3
                   title={result.title}
-                  className="text-sm font-semibold line-clamp-2"
+                  className="text-sm font-semibold break-words"
                 >
-                  {result.title}
+                  {wrappable(result.title)}
                 </h3>
-                <p className="text-xs text-slate-400">{result.author}</p>
-                <div className="mt-auto flex flex-wrap gap-2 text-xs text-slate-400">
+                {result.author && (
+                  <p className="text-xs text-slate-400">{result.author}</p>
+                )}
+                <div className="mt-auto flex flex-wrap gap-x-2 gap-y-1 sm:gap-2 text-xs text-slate-400">
                   {!!result.seeders && (
                     <span>{t("n_seeds", { n: result.seeders })}</span>
                   )}
@@ -601,7 +618,7 @@ export function Search({
                   )}
                   {result.publisher && (
                     <span
-                      className="result-publisher truncate"
+                      className="result-publisher min-w-0 break-words"
                       title={result.publisher}
                     >
                       {result.publisher}
