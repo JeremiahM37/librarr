@@ -7,7 +7,7 @@ import {
   type SearchResult,
   type MediaType,
 } from "./api";
-import { useTranslation } from "./i18n";
+import { formatSize, useTranslation } from "./i18n";
 type Sort = "relevance" | "seeders" | "size";
 interface Outcome {
   state: "loading" | "success" | "error";
@@ -54,18 +54,6 @@ function size(value?: number | string) {
     ? Number(match[1]) *
         ({ B: 1, KB: 1024, MB: 1048576, GB: 1073741824 }[match[2] as "B"] || 1)
     : 0;
-}
-function formatSize(value?: number | string) {
-  if (typeof value === "string") return value;
-  if (!value) return "";
-  const units = ["B", "KB", "MB", "GB"];
-  let n = value,
-    i = 0;
-  while (n >= 1024 && i < 3) {
-    n /= 1024;
-    i++;
-  }
-  return `${n.toFixed(i ? 1 : 0)} ${units[i]}`;
 }
 // Lookups run a few at a time, top cards first, and each card fills in as soon
 // as its own answer arrives. The server paces Open Library, so more at once
@@ -117,7 +105,7 @@ export function Search({
   setNotice: (message: string) => void;
   intent?: SearchIntent;
 }) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [query, setQuery] = useState("");
   const [media, setMedia] = useState<MediaType>("ebook");
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -598,7 +586,7 @@ export function Search({
                     <span>{t("n_leech", { n: result.leechers })}</span>
                   )}
                   <span>
-                    {formatSize(result.size) ||
+                    {formatSize(locale, result.size) ||
                       result.size_human ||
                       result.sizeHuman}
                   </span>

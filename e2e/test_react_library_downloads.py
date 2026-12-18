@@ -134,6 +134,25 @@ def test_library_metadata_shapes_and_broken_cover_titles(app, page):
     assert errors == []
 
 
+def test_library_counts_and_sizes_follow_the_chosen_language(app, page):
+    _sign_in(app, page)
+    page.route("**/api/library/audiobooks?*", lambda route: route.fulfill(json={"items": [
+        {"id": "one", "title": "One File", "file_size": 1572864, "num_files": 1},
+        {"id": "two", "title": "Two Files", "file_size": 1572864, "num_files": 2},
+    ], "pages": 1}))
+    page.locator('[data-action="switchTab"][data-arg="library"]').click()
+    page.locator('[data-library-tab="audiobooks"]').click()
+    cards = page.locator("#library-results article")
+    for code, size, one, two in (
+        ("en", "1.5 MB", "1 file", "2 files"),
+        ("fr", "1,5 Mo", "1 fichier", "2 fichiers"),
+    ):
+        page.select_option('[data-action="selectLanguage"]', code)
+        expect(cards.nth(0)).to_contain_text(size)
+        expect(cards.nth(0).get_by_text(one, exact=True)).to_be_visible()
+        expect(cards.nth(1).get_by_text(two, exact=True)).to_be_visible()
+
+
 def test_library_delayed_response_cannot_replace_current_category(app, page):
     _sign_in(app, page)
     pending = []

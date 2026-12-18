@@ -12,13 +12,12 @@ import {
   type WantedOutcome,
   type WishlistItem,
 } from "./api";
-import { text } from "./i18n/wanted";
 import { Library } from "./Library";
 import { Downloads } from "./Downloads";
 import { AuthSettings } from "./AuthSettings";
 import { AccountSettings } from "./AccountSettings";
 import { GeneralSettings } from "./GeneralSettings";
-import { locales, useTranslation, type Locale } from "./i18n";
+import { formatDate, locales, useTranslation, type Locale } from "./i18n";
 import { Search, type SearchIntent } from "./Search";
 import "./style.css";
 
@@ -606,7 +605,7 @@ function WantedOutcomeTable({
   outcome: WantedOutcome;
   dryRun: boolean;
 }): React.JSX.Element {
-  const { locale } = useTranslation();
+  const { t } = useTranslation();
   const decisions = outcome.decisions ?? [];
   return (
     <div data-wanted-outcome className="mt-3 border-t border-slate-800 pt-3">
@@ -615,9 +614,7 @@ function WantedOutcomeTable({
         {outcome.candidate && (
           <span className="text-slate-400"> ({outcome.candidate})</span>
         )}
-        {dryRun && (
-          <span className="text-slate-500"> {text(locale, "dry_run")}</span>
-        )}
+        {dryRun && <span className="text-slate-500"> {t("dry_run")}</span>}
       </p>
       {decisions.length > 0 && (
         <div className="overflow-x-auto mt-2">
@@ -666,6 +663,14 @@ function WantedOutcomeTable({
   );
 }
 
+const wantedStates = [
+  "missing",
+  "upgrade",
+  "downloading",
+  "satisfied",
+  "unmonitored",
+] as const;
+
 function Wanted({
   onSearch,
   admin,
@@ -675,7 +680,7 @@ function Wanted({
   onSearch: (query: string, media: MediaType) => void;
   setNotice: (s: string) => void;
 }): React.JSX.Element {
-  const { locale } = useTranslation();
+  const { t } = useTranslation();
   const [items, setItems] = useState<WishlistItem[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -749,14 +754,14 @@ function Wanted({
   };
   const shown = items.filter((item) => !filter || item.state === filter);
   const summary = items.length
-    ? ["missing", "upgrade", "downloading", "satisfied", "unmonitored"]
+    ? wantedStates
         .filter((state) => counts[state])
         .map(
           (state) =>
-            `${counts[state]} ${text(locale, `wanted_state_${state}`).toLowerCase()}`,
+            `${counts[state]} ${t(`wanted_state_${state}`).toLowerCase()}`,
         )
         .join(" · ")
-    : text(locale, "wanted_intro");
+    : t("wanted_intro");
   return (
     <section id="tab-wishlist" className="tab-content active">
       <div className="flex flex-wrap gap-2 items-center">
@@ -768,13 +773,7 @@ function Wanted({
           onChange={(e) => setFilter(e.target.value)}
         >
           <option value="">All</option>
-          {[
-            "missing",
-            "upgrade",
-            "downloading",
-            "satisfied",
-            "unmonitored",
-          ].map((state) => (
+          {wantedStates.map((state) => (
             <option key={state} value={state}>
               {state}
             </option>
@@ -865,7 +864,7 @@ function Wanted({
       )}
       {!items.length && (
         <p id="wishlist-empty" className="p-8 text-center">
-          {text(locale, "wanted_intro")}
+          {t("wanted_intro")}
         </p>
       )}
       <div id="wishlist-list">
@@ -965,7 +964,7 @@ function Settings({
   sso: boolean;
   setNotice: (message: string) => void;
 }): React.JSX.Element {
-  const { locale } = useTranslation();
+  const { t, locale } = useTranslation();
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [formats, setFormats] = useState<Record<string, string[]>>({});
   const [authors, setAuthors] = useState<Author[]>([]);
@@ -1028,17 +1027,15 @@ function Settings({
       const summary = result.error
         ? result.error
         : result.baseline
-          ? text(locale, "author_baseline", { seen: result.seen ?? 0 })
+          ? t("author_baseline", { n: result.seen ?? 0 })
           : [
-              text(locale, "author_new", { count: result.new?.length ?? 0 }),
-              result.added
-                ? text(locale, "author_added", { count: result.added })
-                : "",
+              t("author_new", { n: result.new?.length ?? 0 }),
+              result.added ? t("author_added", { n: result.added }) : "",
             ]
               .filter(Boolean)
               .join(", ");
       setNotice(
-        text(locale, "author_checked", {
+        t("author_checked", {
           author: result.author ?? "",
           summary,
         }),
@@ -1307,7 +1304,7 @@ function Settings({
             <strong>{a.name}</strong>
             <p className="text-xs text-slate-400">
               {a.seen_works
-                ? `${a.seen_works} works known · ${a.last_checked && !a.last_checked.startsWith("0001") ? new Date(a.last_checked).toLocaleString() : "never"}`
+                ? `${a.seen_works} works known · ${a.last_checked && !a.last_checked.startsWith("0001") ? formatDate(locale, a.last_checked, "short") : "never"}`
                 : "not checked yet"}
             </p>
             <input
