@@ -68,15 +68,12 @@
     /* Search bar */
     #search-input { font-size: 16px; } /* Prevent iOS zoom on focus */
 
-    /* Results grid: columns come from the Tailwind classes shared with the
-       Library grid (grid-cols-2 on phones), so don't override them here. */
+    /* Results grid: columns come from the Tailwind classes on the grid, so
+       don't override them here. */
     #search-results { gap: 0.5rem; }
 
     /* Sub-tabs scroll */
     .sub-tab { padding: 0.5rem 0.75rem; font-size: 0.8rem; }
-
-    /* Sort bar */
-    #search-sort-bar { flex-direction: column; gap: 0.5rem; }
 
     /* Larger touch targets for buttons */
     button, a.sub-tab, .nav-tab { min-height: 44px; }
