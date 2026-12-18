@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { useTranslation } from "./i18n";
+import { formatDate, useTranslation } from "./i18n";
 type Value = string | number | boolean | null;
 type Settings = Record<string, Value>;
 interface Result {
@@ -76,7 +76,7 @@ const input =
 const button =
   "px-3 py-2 rounded-lg bg-indigo-600 text-white disabled:opacity-50";
 export function GeneralSettings() {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [data, setData] = useState<Settings>({});
   const [sources, setSources] = useState<Source[]>([]);
   const [config, setConfig] = useState<Record<string, unknown>>({});
@@ -296,7 +296,7 @@ export function GeneralSettings() {
         </button>
         <p id="scheduler-status" className="text-sm text-slate-400">
           {scheduler.last_run
-            ? `${new Date(scheduler.last_run).toLocaleString()} — ${scheduler.last_result || ""}`
+            ? `${formatDate(locale, scheduler.last_run, "short")} — ${scheduler.last_result || ""}`
             : ""}
         </p>
       </section>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, authStatus, type AuthStatus } from "./api";
-import { useTranslation } from "./i18n";
+import { formatDate, useTranslation } from "./i18n";
 interface Result {
   success: boolean;
   error?: string;
@@ -259,7 +259,7 @@ function PasswordSettings() {
   );
 }
 function UserSettings() {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [users, setUsers] = useState<User[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [username, setUsername] = useState("");
@@ -349,7 +349,7 @@ function UserSettings() {
               <p className="text-xs text-slate-400">
                 {t("last_login", {
                   date: user.last_login
-                    ? new Date(user.last_login).toLocaleDateString()
+                    ? formatDate(locale, user.last_login)
                     : t("never"),
                 })}
               </p>
@@ -442,7 +442,7 @@ function UserSettings() {
                 role: {invite.role} · uses: {invite.uses} / {invite.max_uses} ·
                 expires:{" "}
                 {invite.expires_at
-                  ? new Date(invite.expires_at * 1000).toLocaleDateString()
+                  ? formatDate(locale, invite.expires_at * 1000)
                   : "Never"}
               </p>
             </div>

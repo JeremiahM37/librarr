@@ -7,7 +7,12 @@ import {
   type LibraryResponse,
   type MediaType,
 } from "./api";
-import { useTranslation, type TranslationKey } from "./i18n";
+import {
+  formatDate,
+  formatSize,
+  useTranslation,
+  type TranslationKey,
+} from "./i18n";
 
 type Category = "ebooks" | "audiobooks" | "manga";
 const endpoints: Record<Category, string> = {
@@ -47,18 +52,6 @@ function initials(title: string): string {
       .map((word) => word[0]?.toUpperCase())
       .join("") || "?"
   );
-}
-function size(value?: number | string): string {
-  if (typeof value === "string") return value;
-  if (!value) return "";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let n = value,
-    i = 0;
-  while (n >= 1024 && i < units.length - 1) {
-    n /= 1024;
-    i++;
-  }
-  return `${n.toFixed(i ? 1 : 0)} ${units[i]}`;
 }
 
 function Cover({
@@ -107,7 +100,7 @@ function Card({
   removing: boolean;
   open?: () => void;
 }): React.JSX.Element {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const title = displayTitle(item);
   const format = formatOf(item);
   return (
@@ -150,7 +143,7 @@ function Card({
           {Boolean(format || item.file_size || item.size) && (
             <>
               <span className="uppercase">{format}</span>
-              <span>{size(item.file_size ?? item.size)}</span>
+              <span>{formatSize(locale, item.file_size ?? item.size)}</span>
             </>
           )}
           {category === "audiobooks" && (
@@ -224,7 +217,7 @@ export function ItemDetail({
   remove: (item: LibraryItem) => Promise<boolean>;
   removing: boolean;
 }): React.JSX.Element {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const [item, setItem] = useState<LibraryItem | null>(null);
   const [error, setError] = useState("");
@@ -255,12 +248,12 @@ export function ItemDetail({
   const facts: [TranslationKey, string][] = item
     ? [
         ["item_format", format.toUpperCase()],
-        ["item_size", size(item.file_size ?? item.size)],
+        ["item_size", formatSize(locale, item.file_size ?? item.size)],
         ["item_type", item.media_type ? t(mediaLabels[item.media_type]) : ""],
         [
           "item_added",
           added && !Number.isNaN(added.getTime())
-            ? added.toLocaleDateString()
+            ? formatDate(locale, added)
             : "",
         ],
         ["item_source", item.source ?? ""],
