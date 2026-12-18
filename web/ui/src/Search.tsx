@@ -512,7 +512,7 @@ export function Search({
           onChange={(e) => setQuery(e.target.value)}
         />
         <button className="px-4 py-3 rounded-xl bg-indigo-600">
-          {t("nav_search")}
+          {t("search_button")}
         </button>
       </form>
       {error && (

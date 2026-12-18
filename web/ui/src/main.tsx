@@ -18,7 +18,7 @@ import { Downloads } from "./Downloads";
 import { AuthSettings } from "./AuthSettings";
 import { AccountSettings } from "./AccountSettings";
 import { GeneralSettings } from "./GeneralSettings";
-import { useTranslation } from "./i18n";
+import { locales, useTranslation, type Locale } from "./i18n";
 import { Search, type SearchIntent } from "./Search";
 import "./style.css";
 
@@ -166,12 +166,22 @@ function App(): React.JSX.Element {
             <h1 className="text-lg font-bold text-white">Librarr</h1>
           </div>
           <div className="flex gap-3 items-center">
-            <button
-              data-action="toggleLanguage"
-              onClick={() => setLanguage(locale === "en" ? "ru" : "en")}
+            <select
+              id="language-select"
+              data-action="selectLanguage"
+              aria-label={t("language")}
+              value={locale}
+              onChange={(event) => setLanguage(event.target.value as Locale)}
+              className="bg-slate-900 text-slate-200 border border-slate-700 rounded px-1 py-0.5 text-sm"
             >
-              {locale === "en" ? "RU" : "EN"}
-            </button>
+              {/* Short codes keep the header on one line on phones, as the
+                  old EN/RU toggle did; the native name is the tooltip. */}
+              {locales.map(({ code, label }) => (
+                <option key={code} value={code} lang={code} title={label}>
+                  {code.toUpperCase()}
+                </option>
+              ))}
+            </select>
             <span id="header-username">{auth.username}</span>
             <span id="header-role">{auth.role}</span>
             <button
@@ -191,7 +201,7 @@ function App(): React.JSX.Element {
                   .catch((e) => setNotice(String(e)))
               }
             >
-              Sign out
+              {t("sign_out")}
             </button>
           </div>
         </div>

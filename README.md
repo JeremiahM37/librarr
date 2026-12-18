@@ -170,6 +170,7 @@ Local items get covers from their EPUB or, failing that, from Open Library. Cove
 ### UI and Admin
 
 - **Modern dark UI** -- Tailwind CSS, mobile-responsive, single-page app
+- **Multilingual** -- English, French, and Russian; follows the browser's language until you pick one in the header
 - **Admin dashboard** -- library stats, source health, activity log, system info
 - **Bulk operations** -- retry or cancel multiple downloads at once
 - **File uploads** -- drag and drop ebooks/audiobooks, auto-organize and library scan
