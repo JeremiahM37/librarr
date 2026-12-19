@@ -93,7 +93,7 @@ function App(): React.JSX.Element {
     setAuth(await authStatus());
   useEffect(() => {
     void refreshAuth().catch((e: unknown) =>
-      setNotice(e instanceof Error ? e.message : "Unable to reach Librarr"),
+      setNotice(e instanceof Error ? e.message : t("unable_to_reach")),
     );
   }, []);
   useEffect(() => {
@@ -125,11 +125,11 @@ function App(): React.JSX.Element {
                 void refreshAuth().catch((e) => setNotice(String(e)));
               }}
             >
-              Retry
+              {t("retry")}
             </button>
           </>
         ) : (
-          "Loading Librarr…"
+          t("loading_app")
         )}
       </main>
     );
@@ -295,6 +295,7 @@ function AuthScreen({
   notice: string;
   setNotice: (message: string) => void;
 }): React.JSX.Element {
+  const { t } = useTranslation();
   const [view, setView] = useState<AuthView>(
     auth.has_users ? "login" : "register",
   );
@@ -320,11 +321,13 @@ function AuthScreen({
   useEffect(() => {
     if (autoRedirect) window.location.assign(oidcLoginPath);
   }, [autoRedirect]);
-  const ssoLabel = `Continue with ${auth.oidc_provider_name || "SSO"}`;
+  const ssoLabel = t("login_with", {
+    provider: auth.oidc_provider_name || "SSO",
+  });
   async function login(event: FormEvent): Promise<void> {
     event.preventDefault();
     if (!username.trim() || !password)
-      return setNotice("Username and password are required");
+      return setNotice(t("err_credentials_required"));
     setBusy(true);
     try {
       const result = await api<LoginResponse>("/api/login", {
@@ -337,7 +340,7 @@ function AuthScreen({
         return;
       }
       if (!result.success)
-        return setNotice(result.error ?? "Invalid credentials");
+        return setNotice(result.error ?? t("err_invalid_credentials"));
       if (result.needs_totp) {
         setPending(result.session_pending ?? "");
         setCode("");
@@ -345,9 +348,9 @@ function AuthScreen({
         return;
       }
       await onAuthenticated();
-      setNotice("Signed in");
+      setNotice(t("signed_in"));
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Connection failed");
+      setNotice(e instanceof Error ? e.message : t("err_connection"));
     } finally {
       setBusy(false);
     }
@@ -355,7 +358,7 @@ function AuthScreen({
   async function register(event: FormEvent): Promise<void> {
     event.preventDefault();
     if (!username.trim() || !password)
-      return setNotice("Username and password are required");
+      return setNotice(t("err_credentials_required"));
     setBusy(true);
     try {
       const result = await api<RegisterResponse>("/api/register", {
@@ -367,41 +370,37 @@ function AuthScreen({
         }),
       });
       if (!result.success)
-        return setNotice(result.error ?? "Registration failed");
+        return setNotice(result.error ?? t("registration_failed"));
       if (result.token) {
         await onAuthenticated();
-        setNotice("Administrator account created");
+        setNotice(t("admin_created"));
       } else {
         setPassword("");
         setInvite("");
         setView("login");
-        setNotice("Account created. Sign in to continue.");
+        setNotice(t("account_created"));
       }
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Connection failed");
+      setNotice(e instanceof Error ? e.message : t("err_connection"));
     } finally {
       setBusy(false);
     }
   }
   async function verifyTOTP(event: FormEvent): Promise<void> {
     event.preventDefault();
-    if (!code.trim())
-      return setNotice("Enter your authenticator or backup code");
+    if (!code.trim()) return setNotice(t("totp_enter_code"));
     setBusy(true);
     try {
       const result = await api<LoginResponse>("/api/login/totp", {
         method: "POST",
         body: JSON.stringify({ session_pending: pending, code: code.trim() }),
       });
-      if (!result.success) return setNotice(result.error ?? "Invalid code");
+      if (!result.success)
+        return setNotice(result.error ?? t("err_invalid_code"));
       await onAuthenticated();
-      setNotice(
-        result.backup_code_used
-          ? "Signed in; a backup code was used."
-          : "Signed in",
-      );
+      setNotice(t(result.backup_code_used ? "backup_code_used" : "signed_in"));
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Connection failed");
+      setNotice(e instanceof Error ? e.message : t("err_connection"));
     } finally {
       setBusy(false);
     }
@@ -422,18 +421,16 @@ function AuthScreen({
         <p id="login-subtitle" className="text-sm text-slate-400 mb-5">
           {view === "register"
             ? auth.has_users
-              ? "Create your account"
-              : "Create your administrator account"
+              ? t("create_your_account")
+              : t("create_admin_account")
             : view === "totp"
-              ? "Two-factor authentication"
-              : "Sign in to continue"}
+              ? t("s_totp_title")
+              : t("login_subtitle")}
         </p>
         {ssoOnly && (
           <div id="sso-only" className="space-y-4">
             <p className="text-sm text-slate-300">
-              {autoRedirect
-                ? "Redirecting to sign in…"
-                : "You have signed out."}
+              {t(autoRedirect ? "sso_redirecting" : "signed_out")}
             </p>
             {!autoRedirect && (
               <a
@@ -449,28 +446,28 @@ function AuthScreen({
         )}
         {!auth.has_users && (
           <p id="first-run-banner" className="mb-4 text-sm text-indigo-200">
-            First-run setup: the first account becomes administrator.
+            {t("first_run_hint")}
           </p>
         )}
         {!ssoOnly && view === "login" && (
           <form id="login-form" onSubmit={login} className="space-y-4">
             <Field
               id="login-username"
-              label="Username"
+              label={t("label_username")}
               value={username}
               onChange={setUsername}
               autoComplete="username"
             />
             <Field
               id="login-password"
-              label="Password"
+              label={t("label_password")}
               value={password}
               onChange={setPassword}
               type="password"
               autoComplete="current-password"
             />
             <button type="submit" disabled={busy}>
-              {busy ? "Signing in…" : "Sign in"}
+              {t(busy ? "signing_in" : "login_sign_in")}
             </button>
             {auth.oidc_enabled && (
               <a
@@ -486,13 +483,13 @@ function AuthScreen({
               id="login-register-link"
               hidden={auth.local_login_enabled === false}
             >
-              No account?{" "}
+              {t("login_no_account")}{" "}
               <button
                 type="button"
                 data-action="showRegisterForm"
                 onClick={() => setView("register")}
               >
-                Register
+                {t("register")}
               </button>
             </p>
           </form>
@@ -501,14 +498,14 @@ function AuthScreen({
           <form id="register-form" onSubmit={register} className="space-y-4">
             <Field
               id="register-username"
-              label="Username"
+              label={t("label_username")}
               value={username}
               onChange={setUsername}
               autoComplete="username"
             />
             <Field
               id="register-password"
-              label="Password"
+              label={t("label_password")}
               value={password}
               onChange={setPassword}
               type="password"
@@ -516,13 +513,13 @@ function AuthScreen({
             />
             <Field
               id="register-invite-code"
-              label="Invite code"
+              label={t("invite_code")}
               value={invite}
               onChange={setInvite}
               hidden={!auth.has_users}
             />
             <button type="submit" disabled={busy}>
-              {busy ? "Creating…" : "Create account"}
+              {t(busy ? "creating_account" : "create_account")}
             </button>
             {auth.has_users && (
               <button
@@ -530,7 +527,7 @@ function AuthScreen({
                 data-action="showLoginForm"
                 onClick={() => setView("login")}
               >
-                Back to sign in
+                {t("back_to_login")}
               </button>
             )}
           </form>
@@ -539,13 +536,13 @@ function AuthScreen({
           <form id="totp-form" onSubmit={verifyTOTP} className="space-y-4">
             <Field
               id="totp-code"
-              label="Authenticator or backup code"
+              label={t("totp_code_label")}
               value={code}
               onChange={setCode}
               autoComplete="one-time-code"
             />
             <button type="submit" disabled={busy}>
-              {busy ? "Verifying…" : "Verify"}
+              {t(busy ? "verifying" : "totp_verify")}
             </button>
             <button
               type="button"
@@ -555,7 +552,7 @@ function AuthScreen({
                 setView("login");
               }}
             >
-              Back to sign in
+              {t("back_to_login")}
             </button>
           </form>
         )}
