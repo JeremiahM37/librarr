@@ -4,8 +4,8 @@
   "version": "1.5.0",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build && node scripts/entry.mjs",
-    "check": "tsc --noEmit --pretty false"
+    "build": "tsc --noEmit && node scripts/i18n-check.mjs && vite build && node scripts/entry.mjs",
+    "check": "tsc --noEmit --pretty false && node scripts/i18n-check.mjs"
   },
   "dependencies": {
     "react": "19.3.0",

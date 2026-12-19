@@ -9,7 +9,6 @@ export const ru: Partial<Record<TranslationKey, Message>> = {
   nav_settings: "Настройки",
   sign_out: "Выйти",
   language: "Язык",
-  header_subtitle: "Менеджер книг для самохостинга",
   login_subtitle: "Войдите для продолжения",
   login_sign_in: "Войти",
   login_with: "Войти через {provider}",
@@ -162,7 +161,6 @@ export const ru: Partial<Record<TranslationKey, Message>> = {
   user_role_updated: "Роль пользователя обновлена",
   user_deleted: "Пользователь удалён",
   user_created: "Пользователь создан",
-  failed_create_user: "Не удалось создать пользователя",
   signed_in: "Успешный вход",
   admin_created: "Аккаунт администратора создан. Добро пожаловать!",
   account_created: "Аккаунт создан. Пожалуйста, войдите.",
@@ -173,7 +171,6 @@ export const ru: Partial<Record<TranslationKey, Message>> = {
   err_invalid_code: "Неверный код",
   backup_code_used: "Использован резервный код. Рекомендуется создать новые.",
   registration_failed: "Ошибка регистрации",
-  n_items_in_library: "{n} элементов в библиотеке",
   filter_non_english_desc:
     "Если включено, книги с неанглоязычными названиями скрываются из англоязычных источников. Многоязычные источники (Flibusta, Z-Library) всегда показывают все результаты.",
   wanted_intro:
