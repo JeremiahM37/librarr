@@ -93,6 +93,20 @@ export function formatSize(locale: Locale, value?: number | string): string {
     maximumFractionDigits: digits,
   }).format(value);
 }
+// One decimal and a short unit: "12.5h", "42.3%".
+export function formatUnit(
+  locale: Locale,
+  value: number,
+  unit: "hour" | "percent",
+): string {
+  return new Intl.NumberFormat(locale, {
+    style: "unit",
+    unit,
+    unitDisplay: "narrow",
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(value);
+}
 export function useTranslation() {
   const locale = useSyncExternalStore(subscribe, current);
   return {

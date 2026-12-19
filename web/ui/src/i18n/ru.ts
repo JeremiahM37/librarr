@@ -114,11 +114,7 @@ export const ru: Partial<Record<TranslationKey, Message>> = {
   status_importing: "Импорт",
   status_retry_wait: "Ожидание повтора",
   download_started: "Загрузка начата: {title}",
-  download_complete: "Загрузка завершена: {title}",
-  download_completed: "Загрузка завершена: {title}",
   download_failed: "Ошибка загрузки: {msg}",
-  download_failed_anna_no_match:
-    "Anna's Archive не смог найти совпадающий MD5 LibGen для этой книги. Скачайте её вручную из Anna's Archive или выберите другой источник.",
   download_failed_anna_no_match_action: "Открыть Anna's Archive",
   unknown_title: "Неизвестное название",
   unknown_error: "Неизвестная ошибка",
