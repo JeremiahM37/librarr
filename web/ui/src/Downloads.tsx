@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type DownloadJob } from "./api";
-import { useTranslation, type TranslationKey } from "./i18n";
+import { formatUnit, useTranslation, type TranslationKey } from "./i18n";
 
 const active = new Set([
   "queued",
@@ -10,24 +10,14 @@ const active = new Set([
   "importing",
   "retry_wait",
 ]);
-const labels: Record<string, string> = {
-  queued: "Queued",
-  searching: "Searching",
-  downloading: "Downloading",
-  organizing: "Organizing",
-  importing: "Importing",
-  retry_wait: "Retry Wait",
-  completed: "Completed",
-  error: "Error",
-  dead_letter: "Dead Letter",
-};
+const statuses = new Set([...active, "completed", "error", "dead_letter"]);
 
 export function Downloads({
   setNotice,
 }: {
   setNotice: (message: string) => void;
 }): React.JSX.Element {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [jobs, setJobs] = useState<DownloadJob[]>([]),
     [refreshing, setRefreshing] = useState(false),
     [clearing, setClearing] = useState(false),
@@ -80,13 +70,15 @@ export function Downloads({
       : job.job_id
         ? `/api/downloads/novel/${job.job_id}`
         : "";
-    if (!path || !window.confirm(`Cancel "${job.title || "Unknown"}"?`)) return;
+    const title = job.title || t("unknown_title");
+    if (!path || !window.confirm(t("confirm_cancel_download", { title })))
+      return;
     try {
       await api(path, { method: "DELETE" });
-      setNotice("Download cancelled");
+      setNotice(t("download_cancelled"));
       await load();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Cancel failed");
+      setNotice(error instanceof Error ? error.message : t("cancel_failed"));
     }
   };
   const clear = async () => {
@@ -149,21 +141,22 @@ export function Downloads({
               className="bg-slate-900 border rounded-xl p-4"
             >
               <span data-download-status={job.status}>
-                {job.status in labels
+                {statuses.has(job.status)
                   ? t(`status_${job.status}` as TranslationKey)
                   : job.status}
               </span>
               {job.source && <span>{job.source}</span>}
-              <h4 title={job.title ?? ""}>{job.title || "Unknown"}</h4>
+              <h4 title={job.title ?? ""}>{job.title || t("unknown_title")}</h4>
               {job.detail && <p title={job.detail}>{job.detail}</p>}
               {(job.max_retries ?? 0) > 0 && (job.retry_count ?? 0) > 0 && (
                 <p>
-                  Attempt{" "}
-                  {Math.min(
-                    (job.retry_count ?? 0) + 1,
-                    (job.max_retries ?? 0) + 1,
-                  )}
-                  /{(job.max_retries ?? 0) + 1}
+                  {t("download_attempt", {
+                    n: Math.min(
+                      (job.retry_count ?? 0) + 1,
+                      (job.max_retries ?? 0) + 1,
+                    ),
+                    max: (job.max_retries ?? 0) + 1,
+                  })}
                 </p>
               )}
               {job.error && <p className="text-red-400">{job.error}</p>}
@@ -180,7 +173,7 @@ export function Downloads({
                       style={{ width: `${progress}%` }}
                     />
                   </div>
-                  <span>{progress.toFixed(1)}%</span>
+                  <span>{formatUnit(locale, progress, "percent")}</span>
                 </>
               )}
               {job.size && <span>{job.size}</span>}
@@ -192,7 +185,7 @@ export function Downloads({
                   aria-busy={retrying || undefined}
                   onClick={() => void retry(job)}
                 >
-                  {retrying ? "Loading…" : t("retry")}
+                  {t(retrying ? "loading" : "retry")}
                 </button>
               )}
               {active.has(job.status) && (job.hash || job.job_id) && (

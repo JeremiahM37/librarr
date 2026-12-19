@@ -10,6 +10,7 @@ import {
 import {
   formatDate,
   formatSize,
+  formatUnit,
   useTranslation,
   type TranslationKey,
 } from "./i18n";
@@ -40,8 +41,8 @@ function seriesBaseName(series = ""): string {
     .replace(/\s*,\s*$/, "")
     .trim();
 }
-function displayTitle(item: LibraryItem): string {
-  return item.title || item.name || "Unknown";
+function displayTitle(item: LibraryItem, fallback = ""): string {
+  return item.title || item.name || fallback;
 }
 function initials(title: string): string {
   return (
@@ -63,8 +64,9 @@ function Cover({
   index: number;
   sizing?: string;
 }): React.JSX.Element {
+  const { t } = useTranslation();
   const [failed, setFailed] = useState(false);
-  const title = displayTitle(item);
+  const title = displayTitle(item, t("unknown_title"));
   if (!item.cover_url || failed)
     return (
       <div
@@ -101,7 +103,7 @@ function Card({
   open?: () => void;
 }): React.JSX.Element {
   const { t, locale } = useTranslation();
-  const title = displayTitle(item);
+  const title = displayTitle(item, t("unknown_title"));
   const format = formatOf(item);
   return (
     <article className="book-card bg-slate-900 rounded-xl overflow-hidden border border-slate-800 relative group">
@@ -109,8 +111,8 @@ function Card({
       {item.id != null && (
         <button
           data-action="deleteLibraryItem"
-          title="Remove from library"
-          aria-label="Remove from library"
+          title={t("item_remove")}
+          aria-label={t("item_remove")}
           disabled={removing}
           onClick={() => remove(item)}
           className="absolute top-2 right-2 z-10 w-11 h-11 rounded-full bg-slate-950/80 text-white hover:bg-red-700 disabled:opacity-50"
@@ -150,7 +152,7 @@ function Card({
             <>
               <span>
                 {item.duration_hours
-                  ? `${item.duration_hours.toFixed(1)}h`
+                  ? formatUnit(locale, item.duration_hours, "hour")
                   : ""}
               </span>
               {item.num_files ? (
@@ -242,7 +244,7 @@ export function ItemDetail({
       });
     return () => controller.abort();
   }, [id]);
-  const title = item ? displayTitle(item) : "";
+  const title = item ? displayTitle(item, t("unknown_title")) : "";
   const format = item ? formatOf(item) : "";
   const added = item?.added_at ? new Date(item.added_at) : null;
   const facts: [TranslationKey, string][] = item
@@ -284,7 +286,7 @@ export function ItemDetail({
           </button>
         </div>
         {error && <p role="alert">{error}</p>}
-        {!item && !error && <p>Loading…</p>}
+        {!item && !error && <p>{t("loading")}</p>}
         {item && (
           <div className="flex flex-col sm:flex-row gap-6">
             <div className="sm:w-48 shrink-0 rounded-lg overflow-hidden self-center sm:self-start">
@@ -453,10 +455,11 @@ export function Library({
     return { groups: [...groups], standalone };
   }, [items]);
   const remove = async (item: LibraryItem): Promise<boolean> => {
+    const title = displayTitle(item, t("unknown_title"));
     if (
       removing ||
       item.id == null ||
-      !window.confirm(`Remove "${displayTitle(item)}" from library?`)
+      !window.confirm(t("confirm_remove_item", { title }))
     )
       return false;
     const media =
@@ -470,12 +473,14 @@ export function Library({
       await api(`/api/library/${type}/${encodeURIComponent(item.id)}`, {
         method: "DELETE",
       });
-      setNotice(`Removed "${displayTitle(item)}"`);
+      setNotice(t("item_removed", { title }));
       setRevision((value) => value + 1);
       return true;
     } catch (error) {
       setNotice(
-        `Failed to remove: ${error instanceof Error ? error.message : "unknown error"}`,
+        t("item_remove_failed", {
+          msg: error instanceof Error ? error.message : t("unknown_error"),
+        }),
       );
       return false;
     } finally {
@@ -505,7 +510,7 @@ export function Library({
   return (
     <section id="tab-library" className="tab-content active">
       <div className="library-toolbar">
-        <div className="library-categories" role="group" aria-label="Library category">
+        <div className="library-categories" role="group" aria-label={t("library_category")}>
           {(["ebooks", "audiobooks", "manga"] as const).map((value) => (
             <button
               key={value}
@@ -532,7 +537,7 @@ export function Library({
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
-      {loading && <p aria-busy="true">Loading…</p>}{" "}
+      {loading && <p aria-busy="true">{t("loading")}</p>}{" "}
       {!loading && items.length === 0 && (
         <div id="library-empty">
           <h2>{t("library_empty")}</h2>
@@ -569,7 +574,7 @@ export function Library({
         />
       )}
       {pages > 1 && (
-        <nav id="library-pagination" aria-label="Library pages">
+        <nav id="library-pagination" aria-label={t("library_pages")}>
           <button
             data-action="goLibraryPage"
             disabled={page <= 1}

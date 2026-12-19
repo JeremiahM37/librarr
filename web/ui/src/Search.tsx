@@ -432,7 +432,9 @@ export function Search({
         return;
       }
       if (!response.ok || (!data.success && !data.job_id))
-        throw new Error(data.error || `API error: ${response.status}`);
+        throw new Error(
+          data.error || t("api_error", { status: response.status }),
+        );
       setOutcomes((old) => ({
         ...old,
         [key]: {
@@ -645,7 +647,7 @@ export function Search({
                   onClick={() => void download(result)}
                 >
                   {outcome?.state === "loading"
-                    ? outcome.detail || "Loading…"
+                    ? outcome.detail || t("loading")
                     : outcome?.state === "success"
                       ? t("download_added")
                       : outcome?.state === "error"
