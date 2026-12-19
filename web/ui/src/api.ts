@@ -49,12 +49,18 @@ export interface CoverLookup {
   author: string;
   media_type: MediaType;
 }
+export type WantedState =
+  | "missing"
+  | "upgrade"
+  | "downloading"
+  | "satisfied"
+  | "unmonitored";
 export interface WishlistItem {
   id: number;
   title: string;
   author?: string;
   media_type: MediaType;
-  state?: string;
+  state?: WantedState;
   monitored?: boolean;
   quality_profile_id?: number;
   profile_name?: string;

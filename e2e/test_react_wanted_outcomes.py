@@ -1,5 +1,7 @@
 """Browser coverage for React Wanted decisions and author-check feedback."""
 
+from playwright.sync_api import expect
+
 
 def _register(app, page):
     page.goto(app["base"], wait_until="networkidle")
@@ -95,6 +97,41 @@ def test_wanted_summary_and_both_search_outcome_tables(app, page):
     assert "[dry run]" not in table.inner_text()
     assert "↑" in table.inner_text()
     assert requests == [{"dry_run": True}, {"dry_run": False}]
+
+
+def test_wanted_screen_follows_the_chosen_language(app, page):
+    _register(app, page)
+    page.route(
+        "**/api/wishlist",
+        lambda route: route.fulfill(
+            json={
+                "items": [
+                    {
+                        "id": 41,
+                        "title": "The Dispossessed",
+                        "media_type": "ebook",
+                        "state": "upgrade",
+                        "current_format": "pdf",
+                    }
+                ],
+                "counts": {"upgrade": 1},
+                "upgrades_enabled": False,
+            }
+        ),
+    )
+    page.locator('[data-action="switchTab"][data-arg="wishlist"]').click()
+    page.locator('[data-action="showWishlistForm"]').click()
+    card = page.locator('[data-wanted-id="41"]')
+    for code, add_book, title, kind, state, on_disk in (
+        ("en", "Add Book", "Title", "Audiobook", "Upgrade wanted", "PDF on disk"),
+        ("fr", "Ajouter un livre", "Titre", "Livre audio", "Amélioration souhaitée", "PDF sur le disque"),
+    ):
+        page.select_option('[data-action="selectLanguage"]', code)
+        expect(page.locator('[data-action="showWishlistForm"]')).to_have_text(add_book)
+        expect(page.locator("#wl-title")).to_have_attribute("placeholder", title)
+        expect(page.locator('#wl-type option[value="audiobook"]')).to_have_text(kind)
+        expect(card.locator("[data-wanted-state]")).to_have_text(state)
+        expect(card).to_contain_text(on_disk)
 
 
 def test_author_manual_check_reports_baseline_and_new_work(app, page):
