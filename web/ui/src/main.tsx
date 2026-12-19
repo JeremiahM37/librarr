@@ -10,6 +10,7 @@ import {
   type MediaType,
   type Profile,
   type WantedOutcome,
+  type WantedState,
   type WishlistItem,
 } from "./api";
 import { Library } from "./Library";
@@ -624,11 +625,11 @@ function WantedOutcomeTable({
           >
             <thead className="text-slate-500">
               <tr>
-                <th aria-label="Accepted"></th>
-                <th>Format</th>
-                <th>Score</th>
-                <th>Release</th>
-                <th>Decision</th>
+                <th aria-label={t("wanted_accepted")}></th>
+                <th>{t("item_format")}</th>
+                <th>{t("wanted_score")}</th>
+                <th>{t("wanted_release")}</th>
+                <th>{t("wanted_decision")}</th>
               </tr>
             </thead>
             <tbody>
@@ -663,13 +664,13 @@ function WantedOutcomeTable({
   );
 }
 
-const wantedStates = [
+const wantedStates: readonly WantedState[] = [
   "missing",
   "upgrade",
   "downloading",
   "satisfied",
   "unmonitored",
-] as const;
+];
 
 function Wanted({
   onSearch,
@@ -717,7 +718,7 @@ function Wanted({
       setUpgrades(wanted.upgrades_enabled !== false);
       setProfiles(quality);
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Load failed");
+      setNotice(e instanceof Error ? e.message : t("failed_load_wishlist"));
     }
   };
   useEffect(() => {
@@ -734,7 +735,7 @@ function Wanted({
       });
       await load();
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Update failed");
+      setNotice(e instanceof Error ? e.message : t("failed_save"));
       await load();
     }
   };
@@ -746,10 +747,14 @@ function Wanted({
       );
       const outcome = response.outcome ?? {};
       setDetails((previous) => ({ ...previous, [id]: { outcome, dryRun } }));
-      setNotice(`Search finished: ${outcome.reason ?? outcome.action ?? ""}`);
+      setNotice(
+        t("wanted_search_started", {
+          reason: outcome.reason ?? outcome.action ?? "",
+        }),
+      );
       await load();
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Search failed");
+      setNotice(e instanceof Error ? e.message : t("err_connection"));
     }
   };
   const shown = items.filter((item) => !filter || item.state === filter);
@@ -765,17 +770,17 @@ function Wanted({
   return (
     <section id="tab-wishlist" className="tab-content active">
       <div className="flex flex-wrap gap-2 items-center">
-        <h2>Wanted</h2>
+        <h2>{t("wishlist_title")}</h2>
         <p id="wanted-summary">{summary}</p>
         <select
           id="wanted-filter"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         >
-          <option value="">All</option>
+          <option value="">{t("wanted_filter_all")}</option>
           {wantedStates.map((state) => (
             <option key={state} value={state}>
-              {state}
+              {t(`wanted_state_${state}`)}
             </option>
           ))}
         </select>
@@ -789,15 +794,15 @@ function Wanted({
                 .catch((e) => setNotice(String(e)))
             }
           >
-            Search all now
+            {t("wanted_search_all")}
           </button>
         )}
         <button data-action="showWishlistForm" onClick={() => setForm(true)}>
-          Add Book
+          {t("wishlist_add_book")}
         </button>
       </div>
       {!upgrades && items.length > 0 && (
-        <p id="wanted-upgrades-off">Automatic upgrades are off.</p>
+        <p id="wanted-upgrades-off">{t("wanted_upgrades_off")}</p>
       )}
       {form && (
         <form
@@ -823,12 +828,14 @@ function Wanted({
         >
           <input
             id="wl-title"
+            placeholder={t("ph_wishlist_title")}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             required
           />
           <input
             id="wl-author"
+            placeholder={t("ph_wishlist_author")}
             value={author}
             onChange={(e) => setAuthor(e.target.value)}
           />
@@ -838,16 +845,18 @@ function Wanted({
             onChange={(e) => setMedia(e.target.value as MediaType)}
           >
             {(["ebook", "audiobook", "manga"] as const).map((x) => (
-              <option key={x}>{x}</option>
+              <option key={x} value={x}>
+                {t(`opt_${x}`)}
+              </option>
             ))}
           </select>
           <select
             id="wl-profile"
-            aria-label="Quality profile"
+            aria-label={t("quality_profile")}
             value={profileID}
             onChange={(e) => setProfileID(Number(e.target.value))}
           >
-            <option value="0">Default profile</option>
+            <option value="0">{t("wanted_profile_default")}</option>
             {profiles
               .filter((p) => p.media_type === media)
               .map((p) => (
@@ -856,9 +865,9 @@ function Wanted({
                 </option>
               ))}
           </select>
-          <button data-action="addWishlistItem">Add</button>
+          <button data-action="addWishlistItem">{t("add")}</button>
           <button type="button" onClick={() => setForm(false)}>
-            Cancel
+            {t("cancel")}
           </button>
         </form>
       )}
@@ -876,10 +885,14 @@ function Wanted({
           >
             <h4>{item.title}</h4>
             <span data-wanted-state={item.state ?? "missing"}>
-              {item.state ?? "missing"}
+              {t(`wanted_state_${item.state ?? "missing"}`)}
             </span>
             {item.current_format && (
-              <span>{item.current_format.toUpperCase()} on disk</span>
+              <span>
+                {t("wanted_on_disk", {
+                  format: item.current_format.toUpperCase(),
+                })}
+              </span>
             )}
             <p title={item.last_result}>{item.last_result}</p>
             <label>
@@ -891,7 +904,7 @@ function Wanted({
                   void patch(item.id, { monitored: e.target.checked })
                 }
               />
-              Monitored
+              {t("wanted_monitored")}
             </label>
             <select
               data-action-change="setWantedProfile"
@@ -902,7 +915,7 @@ function Wanted({
                 })
               }
             >
-              <option value="0">Default profile</option>
+              <option value="0">{t("wanted_profile_default")}</option>
               {profiles
                 .filter((p) => p.media_type === item.media_type)
                 .map((p) => (
@@ -915,7 +928,7 @@ function Wanted({
               data-action="searchWishlistItem"
               onClick={() => onSearch(item.title, item.media_type)}
             >
-              Search
+              {t("wishlist_search")}
             </button>
             {admin && (
               <>
@@ -923,13 +936,13 @@ function Wanted({
                   data-action="searchWantedNow"
                   onClick={() => void run(item.id, false)}
                 >
-                  Search now
+                  {t("wanted_search_now")}
                 </button>
                 <button
                   data-action="explainWanted"
                   onClick={() => void run(item.id, true)}
                 >
-                  Why?
+                  {t("wanted_explain")}
                 </button>
               </>
             )}
@@ -941,7 +954,7 @@ function Wanted({
                   .catch((e) => setNotice(String(e)))
               }
             >
-              Delete
+              {t("delete")}
             </button>
             {(() => {
               const detail = details[item.id];
