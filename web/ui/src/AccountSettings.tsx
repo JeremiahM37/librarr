@@ -35,7 +35,7 @@ async function mutate(path: string, method: string, body?: unknown) {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   if (!result.success)
-    throw new Error(result.error || "The change could not be saved.");
+    throw new Error(result.error);
 }
 
 export function AccountSettings() {
@@ -82,24 +82,22 @@ function SignInMethod({
   oidcEnabled: boolean;
   provider: string;
 }) {
+  const { t } = useTranslation();
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (sso)
     return (
       <section id="sign-in-method-section" className={card}>
-        <h3 className="text-lg font-semibold text-white">Sign-in method</h3>
-        <p>
-          You sign in with {provider}. Manage your password and two-factor
-          authentication there.
-        </p>
+        <h3 className="text-lg font-semibold text-white">{t("s_sign_in_title")}</h3>
+        <p>{t("sign_in_sso", { provider })}</p>
       </section>
     );
   if (!oidcEnabled) return null;
   async function link() {
     setError("");
     if (!password) {
-      setError("Enter your current password");
+      setError(t("err_current_password"));
       return;
     }
     setBusy(true);
@@ -109,7 +107,7 @@ function SignInMethod({
         { method: "POST", body: JSON.stringify({ password }) },
       );
       if (!result.success || !result.redirect)
-        throw new Error(result.error || "Could not start linking");
+        throw new Error(result.error || t("sso_link_failed"));
       window.location.assign(result.redirect);
     } catch (error) {
       setError(message(error));
@@ -118,16 +116,9 @@ function SignInMethod({
   }
   return (
     <section id="sign-in-method-section" className={card}>
-      <h3 className="text-lg font-semibold text-white">Sign-in method</h3>
-      <p>
-        You sign in with a password. Link this account to {provider} to sign
-        in there instead. This can't be undone from here: your password and
-        two-factor authentication are removed.
-      </p>
-      <p className="text-amber-300">
-        E-reader apps using the OPDS feed sign in with your password, so they
-        will stop working once the account is linked.
-      </p>
+      <h3 className="text-lg font-semibold text-white">{t("s_sign_in_title")}</h3>
+      <p>{t("sign_in_password", { provider })}</p>
+      <p className="text-amber-300">{t("sso_link_opds")}</p>
       <form
         id="sso-link-form"
         className="space-y-3"
@@ -137,7 +128,7 @@ function SignInMethod({
         }}
       >
         <label className="block">
-          Current password
+          {t("current_password")}
           <input
             id="sso-link-password"
             className={input}
@@ -153,13 +144,14 @@ function SignInMethod({
           </p>
         )}
         <button disabled={busy} className={button}>
-          {busy ? "Redirecting…" : `Link to ${provider}`}
+          {busy ? t("sso_link_redirecting") : t("sso_link_button", { provider })}
         </button>
       </form>
     </section>
   );
 }
 function PasswordSettings() {
+  const { t } = useTranslation();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -170,15 +162,15 @@ function PasswordSettings() {
     setError("");
     setNotice("");
     if (!current || !next || !confirm) {
-      setError("All three fields are required");
+      setError(t("err_password_fields"));
       return;
     }
     if (next.length < 6) {
-      setError("New password must be at least 6 characters");
+      setError(t("err_password_short"));
       return;
     }
     if (next !== confirm) {
-      setError("New password and confirmation do not match");
+      setError(t("err_password_mismatch"));
       return;
     }
     setBusy(true);
@@ -190,16 +182,16 @@ function PasswordSettings() {
       setCurrent("");
       setNext("");
       setConfirm("");
-      setNotice("Password changed.");
+      setNotice(t("password_changed"));
     } catch (error) {
-      setError(message(error));
+      setError(message(error) || t("failed_save"));
     } finally {
       setBusy(false);
     }
   }
   return (
     <section id="change-password-section" className={card}>
-      <h3 className="text-lg font-semibold text-white">Change password</h3>
+      <h3 className="text-lg font-semibold text-white">{t("change_password")}</h3>
       <form
         id="change-password-form"
         className="space-y-3"
@@ -209,7 +201,7 @@ function PasswordSettings() {
         }}
       >
         <label className="block">
-          Current password
+          {t("current_password")}
           <input
             id="cp-current"
             className={input}
@@ -220,7 +212,7 @@ function PasswordSettings() {
           />
         </label>
         <label className="block">
-          New password
+          {t("new_password")}
           <input
             id="cp-new"
             className={input}
@@ -231,7 +223,7 @@ function PasswordSettings() {
           />
         </label>
         <label className="block">
-          Confirm new password
+          {t("confirm_new_password")}
           <input
             id="cp-confirm"
             className={input}
@@ -252,7 +244,7 @@ function PasswordSettings() {
           </p>
         )}
         <button disabled={busy} className={button}>
-          {busy ? "Saving…" : "Change password"}
+          {t(busy ? "saving" : "change_password")}
         </button>
       </form>
     </section>
@@ -276,7 +268,7 @@ function UserSettings() {
       api<Result & { invites?: Invite[] }>("/api/invites"),
     ]);
     if (!userData.success)
-      throw new Error(userData.error || "Failed to load users");
+      throw new Error(userData.error || t("failed_load_users"));
     setUsers(userData.users || []);
     setInvites(inviteData.invites || []);
   }
@@ -292,7 +284,7 @@ function UserSettings() {
       setNotice(notice);
       await load();
     } catch (error) {
-      setError(message(error));
+      setError(message(error) || t("failed_save"));
     } finally {
       setBusy(false);
     }
@@ -314,14 +306,16 @@ function UserSettings() {
   async function copy(code: string) {
     try {
       await navigator.clipboard.writeText(code);
-      setNotice("Copied");
+      setNotice(t("copied"));
     } catch {
-      setError("Copy failed — select the code manually");
+      setError(t("copy_failed"));
     }
   }
   return (
     <section id="user-management" className={card}>
-      <h3 className="text-lg font-semibold text-white">User management</h3>
+      <h3 className="text-lg font-semibold text-white">
+        {t("s_user_mgmt_title")}
+      </h3>
       {error && (
         <p role="alert" className="text-red-400">
           {error}
@@ -356,7 +350,7 @@ function UserSettings() {
             </div>
             <div className="flex gap-2">
               <select
-                aria-label={`Role for ${user.username}`}
+                aria-label={t("role_for", { username: user.username })}
                 value={user.role}
                 disabled={busy}
                 className="bg-slate-700 rounded px-2"
@@ -388,7 +382,7 @@ function UserSettings() {
                     );
                 }}
               >
-                Delete {user.username}
+                {t("delete_user", { username: user.username })}
               </button>
             </div>
           </div>
@@ -402,7 +396,7 @@ function UserSettings() {
         }}
       >
         <label className="flex-1 min-w-0">
-          Username
+          {t("label_username")}
           <input
             id="new-user-name"
             className={input}
@@ -412,7 +406,7 @@ function UserSettings() {
           />
         </label>
         <label className="flex-1 min-w-0">
-          Password
+          {t("label_password")}
           <input
             id="new-user-pass"
             className={input}
@@ -423,12 +417,12 @@ function UserSettings() {
           />
         </label>
         <button disabled={busy} className={button}>
-          Add user
+          {t("add_user_btn")}
         </button>
       </form>
-      <h4 className="font-semibold">Invite codes</h4>
+      <h4 className="font-semibold">{t("invite_codes")}</h4>
       <div id="invite-codes-list" className="space-y-2">
-        {!invites.length && <p>No invite codes yet.</p>}
+        {!invites.length && <p>{t("no_invite_codes")}</p>}
         {invites.map((invite) => (
           <div
             key={invite.id}
@@ -439,33 +433,32 @@ function UserSettings() {
                 {invite.code}
               </code>
               <p className="text-xs text-slate-400">
-                role: {invite.role} · uses: {invite.uses} / {invite.max_uses} ·
-                expires:{" "}
-                {invite.expires_at
-                  ? formatDate(locale, invite.expires_at * 1000)
-                  : "Never"}
+                {t("invite_details", {
+                  role: t(`role_${invite.role}`),
+                  uses: invite.uses,
+                  max: invite.max_uses,
+                  date: invite.expires_at
+                    ? formatDate(locale, invite.expires_at * 1000)
+                    : t("never"),
+                })}
               </p>
             </div>
             <div className="flex gap-2">
               <button className={button} onClick={() => void copy(invite.code)}>
-                Copy
+                {t("copy")}
               </button>
               <button
                 disabled={busy}
                 className="px-3 rounded bg-red-800"
                 onClick={() => {
-                  if (
-                    window.confirm(
-                      "Revoke this invite code? Anyone with it will no longer be able to register.",
-                    )
-                  )
+                  if (window.confirm(t("confirm_revoke_invite")))
                     void action(
                       () => mutate(`/api/invites/${invite.id}`, "DELETE"),
-                      "Invite revoked",
+                      t("invite_revoked"),
                     );
                 }}
               >
-                Revoke
+                {t("revoke")}
               </button>
             </div>
           </div>
@@ -482,12 +475,12 @@ function UserSettings() {
                 max_uses: maxUses,
                 expires_in: days * 86400,
               }),
-            "Invite code generated",
+            t("invite_generated"),
           );
         }}
       >
         <label>
-          Role
+          {t("role")}
           <select
             id="invite-role"
             className={input}
@@ -496,12 +489,12 @@ function UserSettings() {
               setRole(event.target.value === "admin" ? "admin" : "user")
             }
           >
-            <option value="user">User</option>
-            <option value="admin">Admin</option>
+            <option value="user">{t("role_user")}</option>
+            <option value="admin">{t("role_admin")}</option>
           </select>
         </label>
         <label>
-          Maximum uses
+          {t("invite_max_uses")}
           <input
             id="invite-max-uses"
             className={input}
@@ -513,7 +506,7 @@ function UserSettings() {
           />
         </label>
         <label>
-          Expires in days (0 = never)
+          {t("invite_expires_days")}
           <input
             id="invite-expires-days"
             className={input}
@@ -525,7 +518,7 @@ function UserSettings() {
           />
         </label>
         <button disabled={busy} className={button}>
-          Generate invite
+          {t("invite_generate")}
         </button>
       </form>
     </section>
