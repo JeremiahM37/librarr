@@ -526,7 +526,7 @@ export function Search({
       )}
       {loading && (
         <p id="search-spinner" role="status">
-          Searching…
+          {t("searching")}
         </p>
       )}
       {!searched && (
