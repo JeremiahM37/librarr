@@ -996,7 +996,7 @@ function Settings({
       setFormats(known.formats);
       setAuthors(monitored.authors ?? []);
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Settings failed");
+      setNotice(e instanceof Error ? e.message : t("failed_load_config"));
     }
   };
   useEffect(() => {
@@ -1022,7 +1022,7 @@ function Settings({
       );
       await load();
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Profile save failed");
+      setNotice(e instanceof Error ? e.message : t("failed_save"));
     }
   };
   const edit = (id: Profile["id"], fn: (profile: Profile) => Profile) =>
@@ -1052,7 +1052,7 @@ function Settings({
       );
       await load();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Failed to save");
+      setNotice(error instanceof Error ? error.message : t("failed_save"));
     }
   };
   return (
@@ -1077,14 +1077,16 @@ function Settings({
             ])
           }
         >
-          New profile
+          {t("profile_new")}
         </button>
         <select
           value={media}
           onChange={(e) => setMedia(e.target.value as MediaType)}
         >
           {(["ebook", "audiobook", "manga"] as const).map((x) => (
-            <option key={x}>{x}</option>
+            <option key={x} value={x}>
+              {t(`opt_${x}`)}
+            </option>
           ))}
         </select>
       </div>
@@ -1098,7 +1100,7 @@ function Settings({
                 edit(profile.id, (p) => ({ ...p, name: e.target.value }))
               }
             />
-            {profile.builtin && <span>Built-in</span>}
+            {profile.builtin && <span>{t("profile_builtin")}</span>}
             <div data-qp-ranking>
               {profile.format_ranking.map((format, index) => (
                 <div data-qp-row={format} key={format}>
@@ -1173,7 +1175,7 @@ function Settings({
                       }))
                     }
                   />
-                  {format.toUpperCase()} · not grabbed
+                  {t("profile_not_grabbed", { format: format.toUpperCase() })}
                 </label>
               ))}
             <select
@@ -1201,10 +1203,10 @@ function Settings({
                   }))
                 }
               />
-              Upgrade until cutoff
+              {t("profile_upgrades")}
             </label>
             <label>
-              Preferred size (MiB){" "}
+              {t("profile_size")}{" "}
               <input
                 data-field="preferred_size_min"
                 type="number"
@@ -1218,7 +1220,7 @@ function Settings({
                   }))
                 }
               />
-              <span>to</span>
+              <span>{t("profile_size_to")}</span>
               <input
                 data-field="preferred_size_max"
                 type="number"
@@ -1237,13 +1239,17 @@ function Settings({
               data-action="qpSave"
               onClick={() => void saveProfile(profile)}
             >
-              Save
+              {t("save")}
             </button>
             {!profile.builtin && (
               <button
                 data-action="qpDelete"
                 onClick={() => {
-                  if (!window.confirm(`Delete profile ${profile.name}?`))
+                  if (
+                    !window.confirm(
+                      t("confirm_delete_profile", { name: profile.name }),
+                    )
+                  )
                     return;
                   if (typeof profile.id === "string") {
                     setProfiles((old) =>
@@ -1258,7 +1264,7 @@ function Settings({
                     .catch((e) => setNotice(String(e)));
                 }}
               >
-                Delete
+                {t("delete")}
               </button>
             )}
           </article>
@@ -1267,11 +1273,12 @@ function Settings({
       <div>
         <input
           id="author-name"
+          placeholder={t("s_author_name")}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <label>
-          Check interval (days)
+          {t("s_author_interval")}
           <input
             id="author-interval"
             type="number"
@@ -1287,7 +1294,7 @@ function Settings({
             checked={authorAutoAdd}
             onChange={(e) => setAuthorAutoAdd(e.target.checked)}
           />{" "}
-          Automatically add new works
+          {t("s_author_auto_add")}
         </label>
         <button
           data-action="addAuthor"
@@ -1307,15 +1314,15 @@ function Settings({
               .catch((e) => setNotice(String(e)))
           }
         >
-          Follow
+          {t("s_author_follow")}
         </button>
         {authors.map((a) => (
           <article data-author-id={a.id} key={a.id}>
             <strong>{a.name}</strong>
             <p className="text-xs text-slate-400">
               {a.seen_works
-                ? `${a.seen_works} works known · ${a.last_checked && !a.last_checked.startsWith("0001") ? formatDate(locale, a.last_checked, "short") : "never"}`
-                : "not checked yet"}
+                ? `${t("author_works_known", { n: a.seen_works })} · ${a.last_checked && !a.last_checked.startsWith("0001") ? formatDate(locale, a.last_checked, "short") : t("never")}`
+                : t("author_not_checked")}
             </p>
             <input
               data-action-change="authorInterval"
@@ -1355,24 +1362,24 @@ function Settings({
                     });
                 }}
               />
-              auto-add
+              {t("author_auto_add")}
             </label>
             <button
               data-action="checkAuthor"
               onClick={() => void checkAuthor(a.id)}
             >
-              Check now
+              {t("author_check_now")}
             </button>
             <button
               data-action="deleteAuthor"
               onClick={() => {
-                if (window.confirm(`Unfollow ${a.name}?`))
+                if (window.confirm(t("confirm_unfollow", { name: a.name })))
                   void api(`/api/authors/${a.id}`, { method: "DELETE" })
                     .then(load)
                     .catch((e) => setNotice(String(e)));
               }}
             >
-              Unfollow
+              {t("author_unfollow")}
             </button>
           </article>
         ))}

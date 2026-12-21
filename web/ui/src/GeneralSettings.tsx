@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
-import { formatDate, useTranslation } from "./i18n";
+import { formatDate, useTranslation, type TranslationKey } from "./i18n";
 type Value = string | number | boolean | null;
 type Settings = Record<string, Value>;
 interface Result {
@@ -14,62 +14,118 @@ interface Source {
   search_tab?: string;
   download_type?: string;
 }
+// Each field is a setting and the key of its label.
 const integrations = [
   [
     "annas",
     "Anna’s Archive",
-    ["annas_archive_domain", "annas_archive_secret_key"],
+    [
+      ["annas_archive_domain", "field_domain"],
+      ["annas_archive_secret_key", "field_secret_key"],
+    ],
   ],
-  ["prowlarr", "Prowlarr", ["prowlarr_url", "prowlarr_api_key"]],
-  ["qbittorrent", "qBittorrent", ["qb_url", "qb_user", "qb_pass"]],
+  [
+    "prowlarr",
+    "Prowlarr",
+    [
+      ["prowlarr_url", "field_url"],
+      ["prowlarr_api_key", "field_api_key"],
+    ],
+  ],
+  [
+    "qbittorrent",
+    "qBittorrent",
+    [
+      ["qb_url", "field_url"],
+      ["qb_user", "label_username"],
+      ["qb_pass", "label_password"],
+    ],
+  ],
   [
     "transmission",
     "Transmission",
     [
-      "transmission_url",
-      "transmission_user",
-      "transmission_pass",
-      "torrent_client",
+      ["transmission_url", "field_url"],
+      ["transmission_user", "label_username"],
+      ["transmission_pass", "label_password"],
+      ["torrent_client", "field_torrent_client"],
     ],
   ],
   [
     "sabnzbd",
     "SABnzbd",
-    ["sabnzbd_url", "sabnzbd_api_key", "sabnzbd_category"],
+    [
+      ["sabnzbd_url", "field_url"],
+      ["sabnzbd_api_key", "field_api_key"],
+      ["sabnzbd_category", "field_category"],
+    ],
   ],
   [
     "rtorrent",
     "rTorrent",
-    ["rtorrent_url", "rtorrent_user", "rtorrent_pass", "rtorrent_directory"],
+    [
+      ["rtorrent_url", "field_url"],
+      ["rtorrent_user", "label_username"],
+      ["rtorrent_pass", "label_password"],
+      ["rtorrent_directory", "field_directory"],
+    ],
   ],
-  ["audiobookshelf", "Audiobookshelf", ["abs_url", "abs_token"]],
+  [
+    "audiobookshelf",
+    "Audiobookshelf",
+    [
+      ["abs_url", "field_url"],
+      ["abs_token", "field_api_token"],
+    ],
+  ],
   [
     "kavita",
     "Kavita",
     [
-      "kavita_url",
-      "kavita_user",
-      "kavita_pass",
-      "kavita_api_key",
-      "kavita_ebook_library_id",
-      "kavita_manga_library_id",
+      ["kavita_url", "field_url"],
+      ["kavita_user", "label_username"],
+      ["kavita_pass", "label_password"],
+      ["kavita_api_key", "field_api_key"],
+      ["kavita_ebook_library_id", "field_ebook_library_id"],
+      ["kavita_manga_library_id", "field_manga_library_id"],
     ],
   ],
-  ["komga", "Komga", ["komga_url", "komga_user", "komga_pass"]],
-  ["calibre", "Calibre", ["calibre_url", "calibre_library_path"]],
+  [
+    "komga",
+    "Komga",
+    [
+      ["komga_url", "field_url"],
+      ["komga_user", "label_username"],
+      ["komga_pass", "label_password"],
+    ],
+  ],
+  [
+    "calibre",
+    "Calibre",
+    [
+      ["calibre_url", "field_url"],
+      ["calibre_library_path", "field_library_path"],
+    ],
+  ],
 ] as const;
 const toggles = [
-  ["scheduler_enabled", "Run the wanted scheduler"],
-  ["scheduler_auto_download", "Automatically download wanted matches"],
-  ["auto_upgrade_enabled", "Enable quality upgrades"],
-  ["upgrade_keep_old_files", "Keep old files after upgrades"],
-  ["author_monitor_enabled", "Monitor followed authors"],
+  ["scheduler_enabled", "s_sched_enabled"],
+  ["scheduler_auto_download", "s_sched_auto_download"],
+  ["auto_upgrade_enabled", "s_auto_upgrade"],
+  ["upgrade_keep_old_files", "s_keep_old"],
+  ["author_monitor_enabled", "s_authors_enabled"],
 ] as const;
 const numbers = [
-  ["scheduler_interval_hours", "Scheduler interval (hours)", 1],
-  ["scheduler_min_score", "Minimum match score", 0],
-  ["scheduler_item_delay_seconds", "Delay between items (seconds)", 0],
+  ["scheduler_interval_hours", "s_sched_interval", 1],
+  ["scheduler_min_score", "s_sched_min_score", 0],
+  ["scheduler_item_delay_seconds", "s_sched_delay", 0],
 ] as const;
+const importModes = ["move", "hardlink", "copy"] as const;
+const searchTabs: Record<string, TranslationKey> = {
+  main: "tab_ebooks",
+  audiobook: "tab_audiobooks",
+  manga: "tab_manga",
+};
 const box = "bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3";
 const input =
   "block w-full min-w-0 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2";
@@ -118,7 +174,7 @@ export function GeneralSettings() {
         body: JSON.stringify(payload),
       });
       if (!result.success)
-        throw new Error(result.error || "Failed to save settings");
+        throw new Error(result.error || t("failed_save"));
       if (reload) {
         const fresh = await api<Settings>("/api/settings");
         setData((old) => ({
@@ -133,9 +189,9 @@ export function GeneralSettings() {
         }));
       }
       setNotice(
-        name === "integration"
-          ? "Saved. Restart the container for new URLs/credentials to take effect."
-          : t("settings_saved"),
+        t(
+          name === "integration" ? "settings_saved_restart" : "settings_saved",
+        ),
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -160,13 +216,9 @@ export function GeneralSettings() {
       }));
     }
   }
-  const effective = String(data.effective_import_mode || "");
-  const descriptions: Record<string, string> = {
-    move: "Imports move files into the library — a kept torrent could not seed.",
-    hardlink:
-      "Imports hardlink into the library — kept torrents keep seeding, at no extra disk.",
-    copy: "Imports copy into the library — kept torrents keep seeding, using twice the disk.",
-  };
+  const effective = importModes.find(
+    (mode) => mode === data.effective_import_mode,
+  );
   return (
     <div className="space-y-4">
       {error && (
@@ -180,9 +232,9 @@ export function GeneralSettings() {
         </p>
       )}
       <section className={box}>
-        <h3 className="text-lg font-semibold">Downloads and imports</h3>
+        <h3 className="text-lg font-semibold">{t("s_imports_title")}</h3>
         <label className="block">
-          Import mode
+          {t("import_mode")}
           <select
             id="setting-import_mode"
             className={input}
@@ -192,10 +244,12 @@ export function GeneralSettings() {
               void save("import", { import_mode: e.target.value }, true)
             }
           >
-            <option value="">Automatic</option>
-            <option value="move">Move</option>
-            <option value="hardlink">Hardlink</option>
-            <option value="copy">Copy</option>
+            <option value="">{t("import_mode_auto")}</option>
+            {importModes.map((mode) => (
+              <option key={mode} value={mode}>
+                {t(`import_mode_${mode}`)}
+              </option>
+            ))}
           </select>
         </label>
         <p
@@ -207,11 +261,11 @@ export function GeneralSettings() {
           }
         >
           {data.import_mode === "" && effective
-            ? `Automatic → ${effective}. `
+            ? `${t("import_mode_auto")} → ${t(`import_mode_${effective}`)}. `
             : ""}
-          {descriptions[effective]}
+          {effective && t(`import_desc_${effective}`)}
           {effective === "move" && data.remove_torrent_after_import === false
-            ? " Pick Hardlink above, or turn the setting below back on."
+            ? ` ${t("import_move_warning")}`
             : ""}
         </p>
         <label className="block">
@@ -228,7 +282,7 @@ export function GeneralSettings() {
               )
             }
           />{" "}
-          Remove torrents after import
+          {t("remove_torrents")}
         </label>
         <label className="block">
           <input
@@ -257,13 +311,13 @@ export function GeneralSettings() {
               checked={data[key] === true}
               onChange={(e) => edit(key, e.target.checked)}
             />{" "}
-            {label}
+            {t(label)}
           </label>
         ))}
         <div className="grid gap-3 sm:grid-cols-3">
           {numbers.map(([key, label, min]) => (
             <label key={key}>
-              {label}
+              {t(label)}
               <input
                 id={`setting-${key}`}
                 className={input}
@@ -292,7 +346,7 @@ export function GeneralSettings() {
             )
           }
         >
-          Save
+          {t("save")}
         </button>
         <p id="scheduler-status" className="text-sm text-slate-400">
           {scheduler.last_run
@@ -301,7 +355,7 @@ export function GeneralSettings() {
         </p>
       </section>
       <section className={box}>
-        <h3 className="text-lg font-semibold">Integrations</h3>
+        <h3 className="text-lg font-semibold">{t("s_integrations")}</h3>
         <div className="grid gap-4 md:grid-cols-2">
           {integrations.map(([name, label, fields]) => (
             <form
@@ -313,16 +367,16 @@ export function GeneralSettings() {
                   "integration",
                   Object.fromEntries(
                     fields
-                      .filter((key) => data[key] !== "--------")
-                      .map((key) => [key, data[key] ?? ""]),
+                      .filter(([key]) => data[key] !== "--------")
+                      .map(([key]) => [key, data[key] ?? ""]),
                   ),
                 );
               }}
             >
               <h4 className="font-semibold">{label}</h4>
-              {fields.map((key) => (
+              {fields.map(([key, fieldLabel]) => (
                 <label key={key} className="block text-sm">
-                  {key.replaceAll("_", " ")}
+                  {t(fieldLabel)}
                   {key === "torrent_client" ? (
                     <select
                       id={`setting-${key}`}
@@ -357,7 +411,7 @@ export function GeneralSettings() {
                   data-action="saveIntegration"
                   data-arg={name}
                 >
-                  Save
+                  {t("save")}
                 </button>
                 {!["annas", "komga", "calibre"].includes(name) && (
                   <button
@@ -367,7 +421,7 @@ export function GeneralSettings() {
                     data-arg={name}
                     onClick={() => void test(name)}
                   >
-                    Test connection
+                    {t("btn_test")}
                   </button>
                 )}
               </div>
@@ -379,7 +433,7 @@ export function GeneralSettings() {
         </div>
       </section>
       <section className={box}>
-        <h3 className="text-lg font-semibold">Sources</h3>
+        <h3 className="text-lg font-semibold">{t("s_search_sources")}</h3>
         <div id="sources-list" className="space-y-2">
           {sources.map((source, index) => (
             <div
@@ -388,7 +442,11 @@ export function GeneralSettings() {
             >
               <span>
                 {source.label || source.name}{" "}
-                <small>{source.search_tab || source.download_type}</small>
+                <small>
+                  {source.search_tab && source.search_tab in searchTabs
+                    ? t(searchTabs[source.search_tab]!)
+                    : source.search_tab || source.download_type}
+                </small>
               </span>
               <span>
                 {source.enabled === false ? t("disabled") : t("enabled")}
@@ -398,7 +456,7 @@ export function GeneralSettings() {
         </div>
       </section>
       <section className={box}>
-        <h3 className="text-lg font-semibold">Configuration</h3>
+        <h3 className="text-lg font-semibold">{t("s_configuration")}</h3>
         <div id="config-info">
           {Object.entries(config)
             .filter(
