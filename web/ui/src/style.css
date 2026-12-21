@@ -1,3 +1,46 @@
+#login-modal button[type="submit"],
+#oidc-login-link {
+  width: 100%;
+  padding: 0.625rem;
+  border-radius: 0.5rem;
+  background: #4f46e5;
+  color: white;
+  font-weight: 600;
+}
+#login-modal button[type="submit"]:hover {
+  background: #6366f1;
+}
+#login-modal button[type="submit"]:disabled {
+  opacity: 0.5;
+}
+#register-form button[type="submit"] {
+  background: #059669;
+}
+#register-form button[type="submit"]:hover {
+  background: #10b981;
+}
+#oidc-login-link {
+  background: #334155;
+}
+#oidc-login-link:hover {
+  background: #475569;
+}
+#login-register-link,
+#login-modal [data-action="showLoginForm"] {
+  width: 100%;
+  color: #94a3b8;
+  font-size: 0.875rem;
+  text-align: center;
+}
+#login-modal [data-action="showLoginForm"]:hover {
+  color: #e2e8f0;
+}
+#login-register-link button {
+  color: #818cf8;
+}
+#login-register-link button:hover {
+  color: #a5b4fc;
+}
 #tab-settings {
   display: grid;
   gap: 1.25rem;
