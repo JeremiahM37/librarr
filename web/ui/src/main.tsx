@@ -150,12 +150,12 @@ function App(): React.JSX.Element {
     >
       <Toast text={notice} />
       <header className="relative bg-slate-900 border-b border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 py-3 flex justify-between">
+        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap justify-between gap-x-3">
           <div className="flex items-center gap-2">
             <button
               className="hamburger-btn"
               data-action="toggleMobileNav"
-              aria-label="Navigation menu"
+              aria-label={t("nav_menu")}
               aria-expanded={mobileNav}
               aria-controls="main-nav"
               onClick={() => setMobileNav(!mobileNav)}
@@ -165,7 +165,7 @@ function App(): React.JSX.Element {
             <img src="/static/logo.svg" alt="" aria-hidden="true" className="h-7 w-7" />
             <h1 className="text-lg font-bold text-white">Librarr</h1>
           </div>
-          <div className="flex gap-3 items-center">
+          <div className="ml-auto flex gap-2 sm:gap-3 items-center text-sm sm:text-base">
             <select
               id="language-select"
               data-action="selectLanguage"
@@ -183,7 +183,9 @@ function App(): React.JSX.Element {
               ))}
             </select>
             <span id="header-username">{auth.username}</span>
-            <span id="header-role">{auth.role}</span>
+            <span id="header-role">
+              {auth.role && t(`role_${auth.role}`).toLowerCase()}
+            </span>
             <button
               data-action="doLogout"
               onClick={() =>
@@ -207,7 +209,7 @@ function App(): React.JSX.Element {
         </div>
         <nav
           id="main-nav"
-          aria-label="Primary navigation"
+          aria-label={t("nav_primary")}
           className={`max-w-7xl mx-auto px-2 flex flex-wrap gap-1 ${mobileNav ? "mobile-open" : ""}`}
         >
           {tabs.map((item) => (

@@ -197,3 +197,44 @@ def test_library_delete_pending_disables_repeat_and_refreshes_current_category(a
     expect(remove).to_be_enabled()
     expect(page.locator("#library-results")).to_contain_text("Current Manga")
     expect(page.locator("#library-results")).not_to_contain_text("Old Ebook")
+
+
+def test_library_downloads_and_header_follow_the_chosen_language(app, page):
+    page.set_viewport_size({"width": 375, "height": 812})
+    _sign_in(app, page)
+    page.route("**/api/library/audiobooks?*", lambda route: route.fulfill(
+        json={"items": [{"id": 5, "title": "Audio", "duration_hours": 12.5}], "pages": 2}))
+    page.route("**/api/downloads", lambda route: route.fulfill(json={"downloads": [
+        {"job_id": "j1", "title": "", "status": "downloading", "progress": 42.25,
+         "retry_count": 1, "max_retries": 2}]}))
+    for code, menu, remove, pages, hours, unknown, attempt in (
+        ("en", "Navigation menu", "Remove from library", "Library pages", "12.5h", "Unknown", "Attempt 2/3"),
+        ("fr", "Menu de navigation", "Retirer de la bibliothèque", "Pages de la bibliothèque", "12,5h",
+         "Titre inconnu", "Tentative 2/3"),
+    ):
+        page.select_option('[data-action="selectLanguage"]', code)
+        hamburger = page.get_by_role("button", name=menu)
+        hamburger.click()
+        page.locator('[data-action="switchTab"][data-arg="library"]').click()
+        page.locator('[data-library-tab="audiobooks"]').click()
+        expect(page.locator("#library-results")).to_contain_text(hours)
+        expect(page.locator('[data-action="deleteLibraryItem"]')).to_have_accessible_name(remove)
+        expect(page.locator("#library-pagination")).to_have_accessible_name(pages)
+        hamburger.click()
+        page.locator('[data-action="switchTab"][data-arg="downloads"]').click()
+        expect(page.locator('[data-download-id="j1"]')).to_contain_text(unknown)
+        expect(page.locator('[data-download-id="j1"]')).to_contain_text(attempt)
+
+
+def test_header_controls_never_cover_the_title_on_phones(app, page):
+    page.set_viewport_size({"width": 375, "height": 812})
+    _sign_in(app, page)
+    for name in ("reader", "marie-christine"):
+        page.locator("#header-username").evaluate("(e, name) => { e.textContent = name; }", name)
+        for code in ("en", "fr", "ru"):
+            page.select_option('[data-action="selectLanguage"]', code)
+            title = page.locator("header h1").bounding_box()
+            menu = page.locator("#language-select").bounding_box()
+            beside = menu["x"] >= title["x"] + title["width"]
+            below = menu["y"] >= title["y"] + title["height"]
+            assert beside or below, f"{name} in {code}: {title} / {menu}"
