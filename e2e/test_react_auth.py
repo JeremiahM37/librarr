@@ -4,6 +4,8 @@ Uses an isolated service: it creates the fixture's first administrator,
 then verifies logout, rejected credentials, and session restoration by login.
 """
 
+from playwright.sync_api import expect
+
 
 def test_userless_instance_remains_open_then_logout_and_login(isolated_auth_app, page):
     app = isolated_auth_app
@@ -61,6 +63,28 @@ def test_failed_boot_recovers_and_totp_challenge_uses_pending_token(app,page):
     page.locator('#totp-form button[type=submit]').click()
     page.locator('#app').wait_for()
     assert writes[-1]=={'session_pending':'fixture-pending','code':'backup-fixture'}
+
+
+def test_sign_in_screens_follow_the_chosen_language(app,page):
+    page.route('**/api/auth/status',lambda route:route.fulfill(json={'authenticated':False,'has_users':True,'oidc_enabled':True,'oidc_provider_name':'Example SSO'}))
+    page.route('**/api/login',lambda route:route.fulfill(json={'success':True,'needs_totp':True,'session_pending':'fixture-pending'}))
+    page.goto(app['base'],wait_until='networkidle')
+    for code,sign_in,sso,create,verify in (
+        ('en','Sign in','Continue with Example SSO','Create account','Verify'),
+        ('fr','Se connecter','Continuer avec Example SSO','Créer le compte','Vérifier'),
+        ('ru','Войти','Войти через Example SSO','Создать аккаунт','Проверить'),
+    ):
+        page.evaluate("code => localStorage.setItem('librarr_lang', code)",code)
+        page.reload(wait_until='networkidle')
+        expect(page.locator('#login-form button[type=submit]')).to_have_text(sign_in)
+        expect(page.locator('#oidc-login-link')).to_have_text(sso)
+        page.locator('[data-action="showRegisterForm"]').click()
+        expect(page.locator('#register-form button[type=submit]')).to_have_text(create)
+        page.locator('[data-action="showLoginForm"]').click()
+        page.fill('#login-username','reader')
+        page.fill('#login-password','fixture-password')
+        page.locator('#login-form button[type=submit]').click()
+        expect(page.locator('#totp-form button[type=submit]')).to_have_text(verify)
 
 
 def test_saved_api_key_uses_protected_config_identity(app,page):
