@@ -95,3 +95,32 @@ def test_account_password_users_and_invites(app, page):
     page.get_by_role('button', name='Delete reader <b>literal</b>', exact=True).click()
     expect(role).to_have_count(0)
     assert not errors
+
+
+def test_account_settings_follow_the_chosen_language(app, page):
+    replies = {
+        '/api/auth/status': {'authenticated': True, 'has_users': True, 'user_id': 7,
+                             'username': 'fixture', 'role': 'admin', 'oidc_enabled': False},
+        '/api/totp/status': {'enabled': False},
+        '/api/users': {'success': True, 'users': [{'id': 7, 'username': 'fixture', 'role': 'admin',
+                                                  'totp_enabled': False}]},
+        '/api/invites': {'success': True, 'invites': [{'id': 4, 'code': 'fixture-invite', 'role': 'user',
+                                                      'max_uses': 3, 'uses': 1, 'expires_at': 0}]},
+        '/api/quality-profiles': [],
+        '/api/quality-profiles/formats': {'formats': {}},
+    }
+    page.route(f"{app['base']}/api/**", lambda route: route.fulfill(
+        json=replies.get(urlsplit(route.request.url).path, {'success': True})))
+    page.goto(app['base'], wait_until='networkidle')
+    page.locator('[data-action="switchTab"][data-arg="settings"]').click()
+    for code, change, two_factor, delete, invite in (
+        ('en', 'Change password', 'Two-factor authentication is not enabled.', 'Delete fixture',
+         'role: User · uses: 1 / 3 · expires: Never'),
+        ('fr', 'Changer le mot de passe', "L'authentification à deux facteurs n'est pas activée.",
+         'Supprimer fixture', 'rôle : Utilisateur · utilisations : 1 / 3 · expiration : Jamais'),
+    ):
+        page.select_option('[data-action="selectLanguage"]', code)
+        expect(page.locator('#change-password-form button')).to_have_text(change)
+        expect(page.locator('#totp-disabled-section')).to_contain_text(two_factor)
+        expect(page.locator('#users-list')).to_contain_text(delete)
+        expect(page.locator('#invite-codes-list')).to_contain_text(invite)
