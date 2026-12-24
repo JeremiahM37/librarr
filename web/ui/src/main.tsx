@@ -1391,6 +1391,7 @@ function Settings({
   );
 }
 const root = document.getElementById("root");
+// i18n-ignore: a broken build, not a message for readers
 if (root === null) throw new Error("Missing root");
 createRoot(root).render(
   <StrictMode>

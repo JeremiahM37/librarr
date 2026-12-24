@@ -309,6 +309,7 @@ export function Search({
         !response.body ||
         !response.headers.get("content-type")?.includes("text/event-stream")
       )
+        // i18n-ignore: caught below, never shown
         throw new Error("Streaming search unavailable");
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
