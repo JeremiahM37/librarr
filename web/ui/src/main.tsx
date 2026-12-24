@@ -299,9 +299,10 @@ function AuthScreen({
   setNotice: (message: string) => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
-  const [view, setView] = useState<AuthView>(
-    auth.has_users ? "login" : "register",
-  );
+  // Without accounts the page offers to create the admin, unless the server is
+  // already protected by AUTH_USERNAME or an API key and wants a sign-in first.
+  const firstRun = auth.setup_required ?? !auth.has_users;
+  const [view, setView] = useState<AuthView>(firstRun ? "register" : "login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [invite, setInvite] = useState("");
@@ -309,8 +310,8 @@ function AuthScreen({
   const [pending, setPending] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(
-    () => setView(auth.has_users ? "login" : "register"),
-    [auth.has_users],
+    () => setView(firstRun ? "register" : "login"),
+    [firstRun],
   );
   // With LOCAL_AUTH_DISABLED everyone signs in through SSO, except local
   // admins, who open /login?local=1. First-run setup is always local.
@@ -447,7 +448,7 @@ function AuthScreen({
             )}
           </div>
         )}
-        {!auth.has_users && (
+        {firstRun && (
           <p id="first-run-banner" className="mb-4 text-sm text-indigo-200">
             {t("first_run_hint")}
           </p>
@@ -484,7 +485,7 @@ function AuthScreen({
             )}
             <p
               id="login-register-link"
-              hidden={auth.local_login_enabled === false}
+              hidden={auth.local_login_enabled === false || !auth.has_users}
             >
               {t("login_no_account")}{" "}
               <button

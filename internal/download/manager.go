@@ -588,12 +588,33 @@ func mapSABStatus(status string) string {
 	}
 }
 
-// DeleteTorrent removes a torrent from the active torrent client.
+// ErrTorrentNotFound is returned for a torrent that is not one of Librarr's.
+var ErrTorrentNotFound = errors.New("torrent not found")
+
+// DeleteTorrent removes one of the torrents GetDownloads lists, with its files.
+// Anything else is refused: the client may be shared with other apps, and
+// qBittorrent reads "all" or a "|"-separated list in place of a hash.
 func (m *Manager) DeleteTorrent(hash string) error {
 	if m.torrent == nil {
 		return fmt.Errorf("no torrent download client configured")
 	}
-	return m.torrent.DeleteTorrent(hash, true)
+	var listErr error
+	for _, category := range []string{m.cfg.QBCategory, m.cfg.QBAudiobookCategory, m.cfg.QBMangaCategory} {
+		torrents, err := m.torrent.GetTorrents(category)
+		if err != nil {
+			listErr = err
+			continue
+		}
+		for _, t := range torrents {
+			if t.Hash != "" && strings.EqualFold(t.Hash, hash) {
+				return m.torrent.DeleteTorrent(t.Hash, true)
+			}
+		}
+	}
+	if listErr != nil {
+		return fmt.Errorf("list torrents: %w", listErr)
+	}
+	return ErrTorrentNotFound
 }
 
 // DeleteJob removes a background download job.

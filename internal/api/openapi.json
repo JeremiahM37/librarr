@@ -228,7 +228,7 @@
     },
     "/api/register": {
       "post": {
-        "summary": "Register new user (requires invite code when configured)",
+        "summary": "Register a user. The first becomes admin (needs existing credentials when AUTH_USERNAME or API_KEY is set); after that, needs an admin session or an invite code",
         "security": []
       }
     },

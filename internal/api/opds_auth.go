@@ -3,7 +3,6 @@ package api
 import (
 	"crypto/sha256"
 	"crypto/subtle"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -94,7 +93,7 @@ func (a *opdsBasicAuth) authenticate(r *http.Request, cfg *config.Config, databa
 
 	// Checked after the cache so a reader with good credentials is not locked
 	// out by someone else failing from the same address (e.g. a shared proxy).
-	peer := opdsPeer(r)
+	peer := clientAddr(r)
 	if a.throttled(peer) {
 		return opdsIdentity{}, opdsAuthThrottled
 	}
@@ -200,23 +199,6 @@ func (a *opdsBasicAuth) recentFailures(peer string) []time.Time {
 	}
 	a.failures[peer] = times
 	return times
-}
-
-// opdsPeer is the address failed logins are counted against. X-Forwarded-For
-// is honored only from a configured reverse proxy; from anyone else it is
-// attacker-controlled and would hand out a fresh failure budget per request.
-func opdsPeer(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	if remoteFromTrustedProxy(r) {
-		parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
-		if last := strings.TrimSpace(parts[len(parts)-1]); last != "" {
-			return last
-		}
-	}
-	return host
 }
 
 var (

@@ -5,6 +5,8 @@ export interface AuthStatus {
   user_id?:number;
   authenticated: boolean;
   has_users: boolean;
+  // true when anyone may create the first (admin) account.
+  setup_required?: boolean;
   oidc_enabled: boolean;
   oidc_provider_name?: string;
   // How the signed-in account signs in.

@@ -63,9 +63,20 @@ func (s *Server) handleExportWishlist(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleExportRequests exports book requests as JSON.
+// handleExportRequests exports book requests as JSON. Like the request list,
+// admins get everyone's and other users only their own.
 func (s *Server) handleExportRequests(w http.ResponseWriter, r *http.Request) {
-	requests, err := s.db.ListRequests(0, "", 100000, 0)
+	userID := int64(0) // everyone
+	if role, _ := r.Context().Value(ctxUserRole).(string); role != "admin" {
+		userID = getUserIDFromContext(r)
+		if userID == 0 {
+			writeJSON(w, http.StatusForbidden, map[string]interface{}{
+				"success": false, "error": "Admin access required",
+			})
+			return
+		}
+	}
+	requests, err := s.db.ListRequests(userID, "", 100000, 0)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]interface{}{
 			"success": false, "error": "Failed to export requests",

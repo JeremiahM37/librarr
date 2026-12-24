@@ -977,7 +977,7 @@ func TestHandleUpdateUser_RejectsPasswordForOIDCUser(t *testing.T) {
 	req := adminRequest(http.MethodPatch, "/api/users/x", `{"role":"admin","password":"newpassword"}`, adminID)
 	req.SetPathValue("id", strconv.FormatInt(id, 10))
 	rr := httptest.NewRecorder()
-	handleUpdateUser(database)(rr, req)
+	handleUpdateUser(database, NewSessionStore())(rr, req)
 
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body=%s", rr.Code, rr.Body.String())
@@ -999,7 +999,7 @@ func TestHandleUpdateUser_RejectsDemotingLastAdmin(t *testing.T) {
 	req := adminRequest(http.MethodPatch, "/api/users/x", `{"role":"user","password":"newpassword"}`, id)
 	req.SetPathValue("id", strconv.FormatInt(id, 10))
 	rr := httptest.NewRecorder()
-	handleUpdateUser(database)(rr, req)
+	handleUpdateUser(database, NewSessionStore())(rr, req)
 
 	if rr.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409; body=%s", rr.Code, rr.Body.String())
@@ -1019,7 +1019,7 @@ func TestHandleUpdateUser_AllowsDemotingWithAnotherAdmin(t *testing.T) {
 	req := adminRequest(http.MethodPatch, "/api/users/x", `{"role":"user"}`, id)
 	req.SetPathValue("id", strconv.FormatInt(id, 10))
 	rr := httptest.NewRecorder()
-	handleUpdateUser(database)(rr, req)
+	handleUpdateUser(database, NewSessionStore())(rr, req)
 
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
@@ -1034,7 +1034,7 @@ func TestHandleDeleteUser_AllowsDeletingLocalAdminWithSSOAdmin(t *testing.T) {
 	req := adminRequest(http.MethodDelete, "/api/users/x", "", ssoAdmin)
 	req.SetPathValue("id", strconv.FormatInt(id, 10))
 	rr := httptest.NewRecorder()
-	handleDeleteUser(database)(rr, req)
+	handleDeleteUser(database, NewSessionStore())(rr, req)
 
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rr.Code, rr.Body.String())
@@ -1048,7 +1048,7 @@ func TestHandleChangeOwnPassword_RejectsOIDCUser(t *testing.T) {
 
 	req := adminRequest(http.MethodPost, "/api/me/password", `{"current_password":"x","new_password":"newpassword"}`, id)
 	rr := httptest.NewRecorder()
-	handleChangeOwnPassword(database)(rr, req)
+	handleChangeOwnPassword(database, NewSessionStore())(rr, req)
 
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body=%s", rr.Code, rr.Body.String())

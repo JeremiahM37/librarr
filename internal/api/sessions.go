@@ -172,10 +172,16 @@ func (s *SessionStore) Delete(token string) {
 // userID. It is used when an account changes how it signs in, so sessions
 // minted under the old method stop working at once.
 func (s *SessionStore) DeleteForUser(userID int64) {
+	s.DeleteForUserExcept(userID, "")
+}
+
+// DeleteForUserExcept is DeleteForUser, but leaves the session keep signed in.
+// Changing your own password signs out every other device, not this one.
+func (s *SessionStore) DeleteForUserExcept(userID int64, keep string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for token, data := range s.sessions {
-		if data.UserID == userID {
+		if data.UserID == userID && (keep == "" || token != keep) {
 			delete(s.sessions, token)
 		}
 	}

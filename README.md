@@ -225,6 +225,18 @@ behind TLS.
 | `AUTH_PASSWORD` | | Login password |
 | `API_KEY` | | API key for programmatic access (`X-Api-Key` header or `?apikey=` param) |
 
+To move from `AUTH_USERNAME` to separate user accounts, sign in with it and
+add the first account under **Settings > Account**. With only `API_KEY` set, send the key
+instead:
+
+```bash
+curl -X POST http://localhost:5050/api/register \
+  -H "X-Api-Key: your-api-key-here" -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"choose-a-password"}'
+```
+
+The first account is the administrator. `AUTH_USERNAME` stops working once it exists.
+
 ### OIDC / SSO
 
 | Variable | Default | Description |
@@ -242,7 +254,7 @@ behind TLS.
 | `LOCAL_AUTH_DISABLED` | `false` | Send everyone to SSO; only local admins sign in with a password, at `/login?local=1` |
 | `OIDC_POST_LOGOUT_REDIRECT_URI` | | Where the provider returns the browser after sign-out (e.g. `https://librarr.example.com/`). Must be registered with the provider |
 | `OIDC_LOGOUT_URL` | | Send SSO users here on sign-out instead of the provider's logout endpoint. Proxy-header setups need it, e.g. `/outpost.goauthentik.io/sign_out` |
-| `LIBRARR_TRUSTED_PROXIES` | | Comma-separated IPs/CIDRs of your reverse proxy. **Required for `OIDC_PROXY_HEADERS_ENABLED`**; also gates `X-Forwarded-Proto` |
+| `LIBRARR_TRUSTED_PROXIES` | | Comma-separated IPs/CIDRs of your reverse proxy. **Required for `OIDC_PROXY_HEADERS_ENABLED`**; also gates `X-Forwarded-Proto` and `X-Forwarded-For`. Set it behind any proxy, or everyone behind it shares one login rate limit |
 
 When `OIDC_PROXY_HEADERS_ENABLED=true` and Librarr sits behind a trusted reverse
 proxy that injects Authentik headers like `X-Authentik-Username`, it will treat
