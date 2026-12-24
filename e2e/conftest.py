@@ -314,6 +314,10 @@ def app(stub_server, kavita_stub, librarr_binary, tmp_path_factory):
         "SCHEDULER_ITEM_DELAY_SECONDS": "0",
         "AUTHOR_MONITOR_ENABLED": "1",
         "OPENLIBRARY_URL": stub_server,
+        # Every request comes from 127.0.0.1, and the limiter counts per
+        # address, so the whole suite would share one budget. The limiter
+        # has its own tests in internal/api.
+        "RATE_LIMIT_ENABLED": "0",
     }
     log = open(data / "librarr.log", "w")
     proc = subprocess.Popen([str(librarr_binary)], env=env, stdout=log, stderr=log)
