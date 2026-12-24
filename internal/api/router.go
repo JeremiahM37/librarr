@@ -186,6 +186,7 @@ func NewServer(cfg *config.Config, database *db.DB, searchMgr *search.Manager, d
 			"download": 60,
 			"api":      300,
 			"default":  600,
+			"peer":     3000,
 		})
 	}
 
@@ -324,8 +325,8 @@ func (s *Server) registerAuthRoutes() {
 
 	// User management (admin only).
 	s.mux.HandleFunc("GET /api/users", requireAdmin(handleListUsers(s.db)))
-	s.mux.HandleFunc("PATCH /api/users/{id}", requireAdmin(handleUpdateUser(s.db)))
-	s.mux.HandleFunc("DELETE /api/users/{id}", requireAdmin(handleDeleteUser(s.db)))
+	s.mux.HandleFunc("PATCH /api/users/{id}", requireAdmin(handleUpdateUser(s.db, s.sessions)))
+	s.mux.HandleFunc("DELETE /api/users/{id}", requireAdmin(handleDeleteUser(s.db, s.sessions)))
 
 	// Invite codes (admin only).
 	s.mux.HandleFunc("GET /api/invites", requireAdmin(s.handleListInvites))
@@ -333,7 +334,7 @@ func (s *Server) registerAuthRoutes() {
 	s.mux.HandleFunc("DELETE /api/invites/{id}", requireAdmin(s.handleDeleteInvite))
 
 	// Self-service account.
-	s.mux.HandleFunc("POST /api/me/password", handleChangeOwnPassword(s.db))
+	s.mux.HandleFunc("POST /api/me/password", handleChangeOwnPassword(s.db, s.sessions))
 
 	// TOTP 2FA.
 	s.mux.HandleFunc("POST /api/totp/setup", handleTOTPSetup(s.db))
@@ -696,8 +697,7 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 			// Reflect the request origin only if it matches the Host header
 			// (same-origin) or is empty. This prevents cross-origin credential theft
 			// while still allowing same-origin requests from the web UI.
-			host := r.Host
-			if strings.Contains(origin, host) {
+			if originMatchesHost(origin, r.Host) {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 			}
@@ -719,6 +719,14 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// originMatchesHost reports whether an Origin header names the host the request
+// was sent to. The whole host must match: a substring test would also accept
+// librarr.example.com.attacker.example.
+func originMatchesHost(origin, host string) bool {
+	u, err := url.Parse(origin)
+	return err == nil && u.Host != "" && strings.EqualFold(u.Host, host)
 }
 
 type statusWriter struct {

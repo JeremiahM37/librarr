@@ -44,8 +44,13 @@ authentication. Note in particular:
   in the database, no `AUTH_USERNAME`/`AUTH_PASSWORD`, and no `API_KEY`, the
   instance treats every caller as an administrator so that first-run setup
   works. Configure authentication before exposing the service.
-- The first account created via `/api/register` becomes the administrator.
-  Create it immediately after deployment.
+- On an instance with no authentication configured, the first account created
+  via `/api/register` becomes the administrator. Create it immediately after
+  deployment. With `AUTH_USERNAME`/`AUTH_PASSWORD` or `API_KEY` set, creating it
+  takes those credentials.
+- Behind a reverse proxy, list the proxy in `LIBRARR_TRUSTED_PROXIES` so login
+  attempts are counted per client. `X-Forwarded-For` is ignored for logins
+  from any other address.
 - `LIBRARR_INSECURE_ALLOW_PRIVATE_URLS=1` disables the SSRF guard on outbound
   download URLs. Only set it when you intentionally download from a LAN mirror.
 

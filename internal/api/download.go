@@ -327,6 +327,13 @@ func (s *Server) handleGetDownloads(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleDeleteTorrent(w http.ResponseWriter, r *http.Request) {
 	hash := r.PathValue("hash")
 	err := s.downloadMgr.DeleteTorrent(hash)
+	if errors.Is(err, download.ErrTorrentNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]interface{}{
+			"success": false,
+			"error":   "Torrent not found",
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": err == nil,
 	})

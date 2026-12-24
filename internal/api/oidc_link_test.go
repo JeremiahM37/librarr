@@ -239,7 +239,7 @@ func TestHandleChangeOwnPassword_RejectsOverlongPassword(t *testing.T) {
 
 	req := adminRequest(http.MethodPost, "/api/me/password", `{"current_password":"password","new_password":"`+long+`"}`, id)
 	rr := httptest.NewRecorder()
-	handleChangeOwnPassword(database)(rr, req)
+	handleChangeOwnPassword(database, NewSessionStore())(rr, req)
 
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400 (bcrypt can't hash it); body=%s", rr.Code, rr.Body.String())

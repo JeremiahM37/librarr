@@ -83,9 +83,41 @@ func remoteFromTrustedProxy(r *http.Request) bool {
 	return false
 }
 
+// clientAddr is the address a request is counted against for throttling.
+// X-Forwarded-For is honored only from a configured reverse proxy; from anyone
+// else it is attacker-controlled and would hand out a fresh budget per request.
+// The port is dropped, or every new connection would get one too.
+func clientAddr(r *http.Request) string {
+	if remoteFromTrustedProxy(r) {
+		if last := lastForwardedFor(r); last != "" {
+			return last
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// lastForwardedFor returns the entry the nearest proxy added. Some proxies add
+// their own header line instead of extending the client's, so all lines count.
+func lastForwardedFor(r *http.Request) string {
+	parts := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	return strings.TrimSpace(parts[len(parts)-1])
+}
+
 const (
 	sessionCookieName = "librarr_session"
 )
+
+// sessionToken returns the request's session cookie, or "" without one.
+func sessionToken(r *http.Request) string {
+	if cookie, err := r.Cookie(sessionCookieName); err == nil {
+		return cookie.Value
+	}
+	return ""
+}
 
 var authentikIdentityHeaders = []string{
 	"X-Authentik-Username",

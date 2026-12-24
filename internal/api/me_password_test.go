@@ -31,7 +31,7 @@ func changePwTestSetup(t *testing.T) (http.HandlerFunc, *db.DB, int64) {
 	if err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	return handleChangeOwnPassword(database), database, id
+	return handleChangeOwnPassword(database, NewSessionStore()), database, id
 }
 
 func postChangePw(t *testing.T, h http.HandlerFunc, userID int64, body interface{}) *httptest.ResponseRecorder {

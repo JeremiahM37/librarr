@@ -75,8 +75,12 @@ func (rl *RateLimiter) ruleForPath(path string) string {
 
 // Check returns whether a request is allowed and rate limit info.
 func (rl *RateLimiter) Check(identity, path string) (allowed bool, retryAfter int, rule string, limit int) {
+	return rl.checkRule(rl.ruleForPath(path), identity)
+}
+
+func (rl *RateLimiter) checkRule(ruleName, identity string) (allowed bool, retryAfter int, rule string, limit int) {
 	now := time.Now()
-	rule = rl.ruleForPath(path)
+	rule = ruleName
 	limit = rl.rules[rule]
 	if limit == 0 {
 		limit = rl.rules["default"]
@@ -139,17 +143,23 @@ func RateLimitMiddleware(rl *RateLimiter, next http.Handler) http.Handler {
 			return
 		}
 
-		// Use RemoteAddr as primary identity. X-Forwarded-For is trivially
-		// spoofable unless behind a trusted reverse proxy. If behind a proxy,
-		// take only the rightmost (last hop before our server) IP from XFF.
-		identity := r.RemoteAddr
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			parts := strings.Split(xff, ",")
-			// Use the last entry (closest proxy hop) -- less spoofable than first.
-			identity = strings.TrimSpace(parts[len(parts)-1])
+		addr := clientAddr(r)
+		identity := addr
+		// Password guessing is always counted against the real peer. The other
+		// limits only keep one client from crowding out the rest, so behind a
+		// proxy missing from LIBRARR_TRUSTED_PROXIES they still go by the
+		// address it forwards; "peer" caps what a client inventing addresses
+		// can get out of that.
+		if rl.ruleForPath(r.URL.Path) != "login" {
+			if forwarded := lastForwardedFor(r); forwarded != "" {
+				identity = forwarded
+			}
 		}
 
 		allowed, retryAfter, rule, limit := rl.Check(identity, r.URL.Path)
+		if allowed && identity != addr && rl.rules["peer"] > 0 {
+			allowed, retryAfter, rule, limit = rl.checkRule("peer", addr)
+		}
 		if !allowed {
 			w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfter))
 			writeJSON(w, http.StatusTooManyRequests, map[string]interface{}{
