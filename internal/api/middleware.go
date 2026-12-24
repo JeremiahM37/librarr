@@ -55,6 +55,44 @@ func isExempt(path string) bool {
 	return false
 }
 
+// authIsEnforced reports whether protected routes reject an anonymous caller.
+func authIsEnforced(cfg *config.Config, multiUser bool) bool {
+	return multiUser || (cfg != nil && (cfg.HasAuth() || cfg.HasAPIKey()))
+}
+
+// resolveIdentity authenticates the request by API key or session cookie. On
+// success it returns a context carrying the caller's role and name; otherwise
+// it returns the request's own context and false. It never writes a response.
+func resolveIdentity(r *http.Request, cfg *config.Config, sessions *SessionStore, multiUser bool) (context.Context, bool) {
+	// Check API key (header or query param) -- machine-to-machine auth.
+	if cfg.HasAPIKey() {
+		apiKey := r.Header.Get("X-Api-Key")
+		if apiKey == "" {
+			apiKey = r.URL.Query().Get("apikey")
+		}
+		if subtle.ConstantTimeCompare([]byte(apiKey), []byte(cfg.APIKey)) == 1 {
+			// API key users get admin-level access.
+			ctx := context.WithValue(r.Context(), ctxUserRole, "admin")
+			return context.WithValue(ctx, ctxUsername, "api"), true
+		}
+	}
+
+	if data, ok := sessions.Get(sessionToken(r)); ok {
+		if multiUser {
+			ctx := context.WithValue(r.Context(), ctxUserID, data.UserID)
+			ctx = context.WithValue(ctx, ctxUserRole, data.Role)
+			return context.WithValue(ctx, ctxUsername, data.Username), true
+		}
+		// Legacy single-user session (when no multi-user DB users exist).
+		if cfg.HasAuth() {
+			ctx := context.WithValue(r.Context(), ctxUserRole, "admin")
+			return context.WithValue(ctx, ctxUsername, cfg.AuthUsername), true
+		}
+	}
+
+	return r.Context(), false
+}
+
 // authMiddleware returns an HTTP middleware that enforces authentication.
 func authMiddleware(cfg *config.Config, database *db.DB, sessions *SessionStore, next http.Handler) http.Handler {
 	opdsAuth := newOPDSBasicAuth()
@@ -103,57 +141,20 @@ func authMiddleware(cfg *config.Config, database *db.DB, sessions *SessionStore,
 		// Treat the local caller as an admin rather than passing through
 		// role-less, so admin-gated routes (e.g. POST /api/settings) work on
 		// userless instances instead of failing requireAdmin with a 403.
-		if !multiUser && !cfg.HasAuth() && !cfg.HasAPIKey() {
+		if !authIsEnforced(cfg, multiUser) {
 			ctx := context.WithValue(r.Context(), ctxUserRole, "admin")
 			ctx = context.WithValue(ctx, ctxUsername, "local")
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
 
-		// Exempt paths always pass through.
-		if isExempt(r.URL.Path) {
-			next.ServeHTTP(w, r)
+		// Exempt paths always pass through, but a caller who does present
+		// valid credentials keeps their identity: /api/register needs it to
+		// tell an admin from a stranger.
+		ctx, authenticated := resolveIdentity(r, cfg, sessions, multiUser)
+		if authenticated || isExempt(r.URL.Path) {
+			next.ServeHTTP(w, r.WithContext(ctx))
 			return
-		}
-
-		// Check API key (header or query param) -- machine-to-machine auth.
-		if cfg.HasAPIKey() {
-			apiKey := r.Header.Get("X-Api-Key")
-			if apiKey == "" {
-				apiKey = r.URL.Query().Get("apikey")
-			}
-			if subtle.ConstantTimeCompare([]byte(apiKey), []byte(cfg.APIKey)) == 1 {
-				// API key users get admin-level access.
-				ctx := context.WithValue(r.Context(), ctxUserRole, "admin")
-				ctx = context.WithValue(ctx, ctxUsername, "api")
-				next.ServeHTTP(w, r.WithContext(ctx))
-				return
-			}
-		}
-
-		// Check session cookie for multi-user mode.
-		if multiUser {
-			cookie, err := r.Cookie("librarr_session")
-			if err == nil {
-				if data, ok := sessions.Get(cookie.Value); ok {
-					ctx := context.WithValue(r.Context(), ctxUserID, data.UserID)
-					ctx = context.WithValue(ctx, ctxUserRole, data.Role)
-					ctx = context.WithValue(ctx, ctxUsername, data.Username)
-					next.ServeHTTP(w, r.WithContext(ctx))
-					return
-				}
-			}
-		}
-
-		// Legacy single-user session auth (when no multi-user DB users exist).
-		if !multiUser && cfg.HasAuth() {
-			cookie, err := r.Cookie("librarr_session")
-			if err == nil && sessions.Valid(cookie.Value) {
-				ctx := context.WithValue(r.Context(), ctxUserRole, "admin")
-				ctx = context.WithValue(ctx, ctxUsername, cfg.AuthUsername)
-				next.ServeHTTP(w, r.WithContext(ctx))
-				return
-			}
 		}
 
 		// E-readers cannot hold a session cookie or send X-Api-Key, so OPDS

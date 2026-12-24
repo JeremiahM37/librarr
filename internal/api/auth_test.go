@@ -663,3 +663,27 @@ func TestAuthMiddleware_OpenInstanceGrantsAdmin(t *testing.T) {
 		t.Fatalf("role = %q, want admin on an open instance", gotRole)
 	}
 }
+
+func newTestDB(t *testing.T) *db.DB {
+	t.Helper()
+	database, err := db.New(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("create test db: %v", err)
+	}
+	t.Cleanup(func() { database.Close() })
+	return database
+}
+
+// seedLocalUser creates a local account with password "password".
+func seedLocalUser(t *testing.T, database *db.DB, username, role string) int64 {
+	t.Helper()
+	hash, err := hashPassword("password")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	id, err := database.CreateUser(username, hash, role)
+	if err != nil {
+		t.Fatalf("seed user %s: %v", username, err)
+	}
+	return id
+}

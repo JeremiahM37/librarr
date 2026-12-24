@@ -247,9 +247,10 @@ function AuthScreen({
   notice: string;
   setNotice: (message: string) => void;
 }): React.JSX.Element {
-  const [view, setView] = useState<AuthView>(
-    auth.has_users ? "login" : "register",
-  );
+  // Without accounts the page offers to create the admin, unless the server is
+  // already protected by AUTH_USERNAME or an API key and wants a sign-in first.
+  const firstRun = auth.setup_required ?? !auth.has_users;
+  const [view, setView] = useState<AuthView>(firstRun ? "register" : "login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [invite, setInvite] = useState("");
@@ -257,8 +258,8 @@ function AuthScreen({
   const [pending, setPending] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(
-    () => setView(auth.has_users ? "login" : "register"),
-    [auth.has_users],
+    () => setView(firstRun ? "register" : "login"),
+    [firstRun],
   );
   async function login(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -362,7 +363,7 @@ function AuthScreen({
               ? "Two-factor authentication"
               : "Sign in to continue"}
         </p>
-        {!auth.has_users && (
+        {firstRun && (
           <p id="first-run-banner" className="mb-4 text-sm text-indigo-200">
             First-run setup: the first account becomes administrator.
           </p>
@@ -396,7 +397,7 @@ function AuthScreen({
                 Continue with {auth.oidc_provider_name || "SSO"}
               </a>
             )}
-            <p id="login-register-link">
+            <p id="login-register-link" hidden={!auth.has_users}>
               No account?{" "}
               <button
                 type="button"

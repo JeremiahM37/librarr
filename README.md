@@ -220,6 +220,18 @@ behind TLS.
 | `AUTH_PASSWORD` | | Login password |
 | `API_KEY` | | API key for programmatic access (`X-Api-Key` header or `?apikey=` param) |
 
+To move from `AUTH_USERNAME` to separate user accounts, sign in with it and
+add the first account under **Settings > Account**. With only `API_KEY` set, send the key
+instead:
+
+```bash
+curl -X POST http://localhost:5050/api/register \
+  -H "X-Api-Key: your-api-key-here" -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"choose-a-password"}'
+```
+
+The first account is the administrator. `AUTH_USERNAME` stops working once it exists.
+
 ### OIDC / SSO
 
 | Variable | Default | Description |
@@ -233,7 +245,7 @@ behind TLS.
 | `OIDC_AUTO_CREATE_USERS` | `true` | Auto-create users on first OIDC login |
 | `OIDC_DEFAULT_ROLE` | `user` | Default role for OIDC-created users |
 | `OIDC_PROXY_HEADERS_ENABLED` | `false` | Trust Authentik identity headers from a reverse proxy |
-| `LIBRARR_TRUSTED_PROXIES` | | Comma-separated IPs/CIDRs of your reverse proxy. **Required for `OIDC_PROXY_HEADERS_ENABLED`**; also gates `X-Forwarded-Proto` |
+| `LIBRARR_TRUSTED_PROXIES` | | Comma-separated IPs/CIDRs of your reverse proxy. **Required for `OIDC_PROXY_HEADERS_ENABLED`**; also gates `X-Forwarded-Proto` and `X-Forwarded-For`. Set it behind any proxy, or everyone behind it shares one login rate limit |
 
 When `OIDC_PROXY_HEADERS_ENABLED=true` and Librarr sits behind a trusted reverse
 proxy that injects Authentik headers like `X-Authentik-Username`, it will treat

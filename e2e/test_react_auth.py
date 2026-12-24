@@ -76,3 +76,17 @@ def test_saved_api_key_uses_protected_config_identity(app,page):
     assert page.locator('#header-username').inner_text()=='api'
     assert page.locator('#header-role').inner_text()=='admin'
     assert checked and 'apikey=fixture-key' in checked[0]
+
+
+def test_protected_instance_without_accounts_asks_for_sign_in(app, page):
+    status = {'authenticated': False, 'has_users': False, 'setup_required': False, 'oidc_enabled': False}
+    page.route('**/api/auth/status', lambda route: route.fulfill(json=status))
+    page.goto(app['base'], wait_until='networkidle')
+    page.locator('#login-form').wait_for()
+    assert page.locator('#first-run-banner').count() == 0
+    assert page.locator('#login-register-link').is_hidden()
+
+    status['setup_required'] = True
+    page.reload(wait_until='networkidle')
+    page.locator('#register-form').wait_for()
+    assert page.locator('#first-run-banner').is_visible()

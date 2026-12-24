@@ -2,6 +2,7 @@ package api
 
 import (
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
@@ -32,6 +33,11 @@ func hashBackupCode(code string) string {
 	h := sha256.Sum256([]byte(code))
 	return hex.EncodeToString(h[:])
 }
+
+const (
+	msgFirstUserNeedsAuth = "This instance is already protected. Sign in, or send the API key, to create the first account."
+	msgNoPasswordSignIn   = "Password sign-in is not set up. Create the first account with the API key, or set AUTH_USERNAME and AUTH_PASSWORD."
+)
 
 // handleLogin handles POST /api/login for session-based auth.
 func handleLogin(cfg *config.Config, database *db.DB, sessions *SessionStore) http.HandlerFunc {
@@ -105,6 +111,13 @@ func handleLogin(cfg *config.Config, database *db.DB, sessions *SessionStore) ht
 		}
 
 		// Legacy single-user mode.
+		if !cfg.HasAuth() && cfg.HasAPIKey() {
+			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{
+				"success": false,
+				"error":   msgNoPasswordSignIn,
+			})
+			return
+		}
 		if !cfg.HasAuth() {
 			writeJSON(w, http.StatusOK, map[string]interface{}{
 				"success": true,
@@ -113,7 +126,9 @@ func handleLogin(cfg *config.Config, database *db.DB, sessions *SessionStore) ht
 			return
 		}
 
-		if req.Username != cfg.AuthUsername || req.Password != cfg.AuthPassword {
+		userOK := subtle.ConstantTimeCompare([]byte(req.Username), []byte(cfg.AuthUsername))
+		passOK := subtle.ConstantTimeCompare([]byte(req.Password), []byte(cfg.AuthPassword))
+		if userOK&passOK != 1 {
 			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{
 				"success": false,
 				"error":   "Invalid credentials",
@@ -228,10 +243,13 @@ func handleLoginTOTP(database *db.DB, sessions *SessionStore) http.HandlerFunc {
 }
 
 // handleRegister handles POST /api/register — create a new user.
-// First user becomes admin. After that, registration requires either:
+// First user becomes admin. On an instance already protected by AUTH_USERNAME
+// or an API key, creating that first user requires those credentials: the
+// operator has claimed the instance, and the new account replaces them.
+// After that, registration requires either:
 //   - An admin session (admin creating users directly), OR
 //   - A valid invite code (self-registration with a code the admin shared).
-func handleRegister(database *db.DB, sessions *SessionStore) http.HandlerFunc {
+func handleRegister(cfg *config.Config, database *db.DB, sessions *SessionStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Username   string `json:"username"`
@@ -264,6 +282,16 @@ func handleRegister(database *db.DB, sessions *SessionStore) http.HandlerFunc {
 		userCount, _ := database.CountUsers()
 		isFirstUser := userCount == 0
 
+		ctxRole, _ := r.Context().Value(ctxUserRole).(string)
+		isAdmin := ctxRole == "admin"
+		if isFirstUser && authIsEnforced(cfg, false) && !isAdmin {
+			writeJSON(w, http.StatusForbidden, map[string]interface{}{
+				"success": false,
+				"error":   msgFirstUserNeedsAuth,
+			})
+			return
+		}
+
 		role := "user"
 		if isFirstUser {
 			role = "admin"
@@ -271,9 +299,6 @@ func handleRegister(database *db.DB, sessions *SessionStore) http.HandlerFunc {
 
 		// After first user, require either admin session or valid invite code.
 		if !isFirstUser {
-			ctxRole, _ := r.Context().Value(ctxUserRole).(string)
-			isAdmin := ctxRole == "admin"
-
 			if req.InviteCode != "" {
 				// Validate invite code.
 				inviteRole, err := database.ValidateInviteCode(req.InviteCode)
@@ -328,6 +353,8 @@ func handleRegister(database *db.DB, sessions *SessionStore) http.HandlerFunc {
 
 		// If first user, auto-login.
 		if isFirstUser {
+			// AUTH_USERNAME stops working now; so do sessions opened with it.
+			sessions.DeleteForUser(0)
 			database.UpdateLastLogin(id)
 			token, err := sessions.Create(id, req.Username, role)
 			if err != nil {
@@ -368,6 +395,9 @@ func handleAuthStatus(cfg *config.Config, database *db.DB, sessions *SessionStor
 			"has_users":     userCount > 0,
 			"authenticated": false,
 			"oidc_enabled":  false,
+			// An anonymous visitor may create the first (admin) account. The
+			// UI asks for a sign-in instead when this is false.
+			"setup_required": !authIsEnforced(cfg, userCount > 0),
 		}
 
 		// OIDC hints
@@ -447,7 +477,7 @@ func handleListUsers(database *db.DB) http.HandlerFunc {
 }
 
 // handleUpdateUser handles PATCH /api/users/{id} — admin only.
-func handleUpdateUser(database *db.DB) http.HandlerFunc {
+func handleUpdateUser(database *db.DB, sessions *SessionStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		idStr := r.PathValue("id")
 		id, err := strconv.ParseInt(idStr, 10, 64)
@@ -488,6 +518,10 @@ func handleUpdateUser(database *db.DB) http.HandlerFunc {
 				})
 				return
 			}
+			// A session keeps the role it was opened with.
+			if req.Role != user.Role {
+				sessions.DeleteForUser(id)
+			}
 		}
 
 		if req.Password != "" {
@@ -506,6 +540,7 @@ func handleUpdateUser(database *db.DB) http.HandlerFunc {
 				})
 				return
 			}
+			sessions.DeleteForUserExcept(id, sessionToken(r))
 		}
 
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true})
@@ -515,7 +550,7 @@ func handleUpdateUser(database *db.DB) http.HandlerFunc {
 // handleChangeOwnPassword handles POST /api/me/password — any authenticated user.
 // Verifies the current password before updating so a stolen session can't reset
 // the password without knowing the existing one.
-func handleChangeOwnPassword(database *db.DB) http.HandlerFunc {
+func handleChangeOwnPassword(database *db.DB, sessions *SessionStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID := getUserIDFromContext(r)
 		if userID == 0 {
@@ -587,13 +622,15 @@ func handleChangeOwnPassword(database *db.DB) http.HandlerFunc {
 			return
 		}
 
+		sessions.DeleteForUserExcept(userID, sessionToken(r))
+
 		database.LogActivity(user.Username, "password_changed", "self", "User changed their own password")
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true})
 	}
 }
 
 // handleDeleteUser handles DELETE /api/users/{id} — admin only.
-func handleDeleteUser(database *db.DB) http.HandlerFunc {
+func handleDeleteUser(database *db.DB, sessions *SessionStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		idStr := r.PathValue("id")
 		id, err := strconv.ParseInt(idStr, 10, 64)
@@ -647,6 +684,7 @@ func handleDeleteUser(database *db.DB) http.HandlerFunc {
 			})
 			return
 		}
+		sessions.DeleteForUser(id)
 
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true})
 	}
