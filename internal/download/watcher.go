@@ -31,7 +31,7 @@ type Watcher struct {
 	health    *search.HealthTracker
 
 	processing    sync.Map // hash -> struct{}, tracks in-progress imports
-	imported      sync.Map // hash -> struct{}, tracks already-imported hashes
+	imported      sync.Map // hash -> struct{}, tracks imported torrents still in the client
 	processingNZB sync.Map // nzo_id -> struct{}, tracks in-progress NZB imports
 }
 
@@ -96,12 +96,16 @@ func (w *Watcher) checkCompleted() {
 		{w.cfg.QBMangaCategory, "manga"},
 	}
 
+	listed := make(map[string]struct{})
+	listedAll := true
 	for _, cat := range categories {
 		torrents, err := w.torrent.GetTorrents(cat.name)
 		if err != nil {
+			listedAll = false
 			continue
 		}
 		for _, t := range torrents {
+			listed[t.Hash] = struct{}{}
 			if !readyForImport(t) {
 				continue
 			}
@@ -118,6 +122,24 @@ func (w *Watcher) checkCompleted() {
 			go w.importTorrent(t, cat.mediaType)
 		}
 	}
+
+	// A failed listing says nothing about which torrents are gone.
+	if listedAll {
+		w.forgetRemoved(listed)
+	}
+}
+
+// forgetRemoved clears the imported mark of torrents that are no longer in the
+// client. The mark only stops a torrent that stays there from being imported on
+// every poll; if the same torrent is downloaded again later, it must be
+// imported again.
+func (w *Watcher) forgetRemoved(listed map[string]struct{}) {
+	w.imported.Range(func(hash, _ any) bool {
+		if _, ok := listed[hash.(string)]; !ok {
+			w.imported.Delete(hash)
+		}
+		return true
+	})
 }
 
 // readyForImport reports whether a torrent's files are complete on disk.
