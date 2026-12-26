@@ -106,15 +106,15 @@ func TestRegistryFlow(t *testing.T) {
 	})
 
 	t.Run("standardebooks hits cfg.Sources.StandardEbooks.URL", func(t *testing.T) {
-		srv := newRecordingServer(t, 200, `<feed></feed>`)
+		srv := newRecordingServer(t, 200, `<ol></ol>`)
 		cfg := configWithRegistry(t)
 		cfg.Sources.StandardEbooks.URL = srv.URL
 		_, _ = NewStandardEbooks(cfg, client).Search(context.Background(), "test")
 		if !srv.hit() {
 			t.Fatalf("StandardEbooks did not call the registry URL")
 		}
-		if got := srv.requestURIs()[0]; !strings.HasPrefix(got, "/feeds/opds/all?query=test") {
-			t.Errorf("expected /feeds/opds/all?query=test, got %q", got)
+		if got := srv.requestURIs()[0]; !strings.HasPrefix(got, "/ebooks?query=test") {
+			t.Errorf("expected /ebooks?query=test, got %q", got)
 		}
 	})
 

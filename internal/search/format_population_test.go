@@ -31,7 +31,7 @@ func TestDirectProvidersPopulateKnownFormats(t *testing.T) {
 		},
 		{
 			name: "standard ebooks epub",
-			body: `<feed><entry><title>Test Book</title><id>/ebooks/test-author/test-book</id><author><name>Test Author</name></author></entry></feed>`,
+			body: `<li typeof="schema:Book" about="/ebooks/test-author/test-book"><p><a><span property="schema:name">Test Book</span></a></p></li>`,
 			configure: func(cfg *config.Config, url string) {
 				cfg.Sources.StandardEbooks.URL = url
 			},

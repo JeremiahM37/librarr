@@ -3,17 +3,17 @@ package search
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
+
+	"github.com/PuerkitoBio/goquery"
 
 	"github.com/JeremiahM37/librarr/internal/config"
 	"github.com/JeremiahM37/librarr/internal/models"
 )
 
-// StandardEbooks searches the Standard Ebooks OPDS catalog.
+// StandardEbooks searches the Standard Ebooks public catalog.
 type StandardEbooks struct {
 	cfg    *config.Config
 	client *http.Client
@@ -29,20 +29,10 @@ func (s *StandardEbooks) Enabled() bool        { return true }
 func (s *StandardEbooks) SearchTab() string    { return "main" }
 func (s *StandardEbooks) DownloadType() string { return "direct" }
 
-var (
-	seEntryRe  = regexp.MustCompile(`(?s)<entry>(.*?)</entry>`)
-	seTitleRe  = regexp.MustCompile(`(?s)<title[^>]*>(.*?)</title>`)
-	seAuthorRe = regexp.MustCompile(`(?s)<author[^>]*>.*?<name>(.*?)</name>`)
-	seIDRe     = regexp.MustCompile(`<id>(.*?)</id>`)
-	seCoverRe  = regexp.MustCompile(`rel="http://opds-spec\.org/image"[^>]*href="([^"]+)"`)
-	seTagRe    = regexp.MustCompile(`<[^>]+>`)
-)
-
 func (s *StandardEbooks) Search(ctx context.Context, query string) ([]models.SearchResult, error) {
-	// Use the search-enabled OPDS endpoint — /feeds/opds/all?query= returns Atom XML.
-	// Base URL comes from the runtime sources registry.
-	base := s.cfg.Sources.StandardEbooks.URL
-	u := fmt.Sprintf("%s/feeds/opds/all?query=%s", base, url.QueryEscape(query))
+	// The OPDS feed requires a Patrons Circle login.
+	base := strings.TrimRight(s.cfg.Sources.StandardEbooks.URL, "/")
+	u := base + "/ebooks?query=" + url.QueryEscape(query)
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, err
@@ -59,41 +49,22 @@ func (s *StandardEbooks) Search(ctx context.Context, query string) ([]models.Sea
 		return nil, fmt.Errorf("Standard Ebooks HTTP %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	doc, err := goquery.NewDocumentFromReader(resp.Body)
 	if err != nil {
 		return nil, err
 	}
-	content := string(body)
-
-	entries := seEntryRe.FindAllStringSubmatch(content, -1)
-
-	// Build query word set.
 	qWords := extractWords(strings.ToLower(query))
-
 	var results []models.SearchResult
-	for _, entry := range entries {
-		if len(results) >= 15 {
-			break
+	doc.Find(`li[typeof="schema:Book"]`).EachWithBreak(func(_ int, book *goquery.Selection) bool {
+		path, ok := strings.CutPrefix(book.AttrOr("about", ""), "/ebooks/")
+		title := strings.TrimSpace(book.Find(`p:not(.author) > a > [property="schema:name"]`).First().Text())
+		if !ok || !strings.Contains(path, "/") || title == "" {
+			return true
 		}
-		entryText := entry[1]
-
-		titleMatch := seTitleRe.FindStringSubmatch(entryText)
-		idMatch := seIDRe.FindStringSubmatch(entryText)
-		if titleMatch == nil || idMatch == nil {
-			continue
-		}
-
-		title := strings.TrimSpace(seTagRe.ReplaceAllString(titleMatch[1], ""))
-		bookID := strings.TrimSpace(idMatch[1])
-
-		author := ""
-		if authorMatch := seAuthorRe.FindStringSubmatch(entryText); authorMatch != nil {
-			author = strings.TrimSpace(seTagRe.ReplaceAllString(authorMatch[1], ""))
-		}
-
-		coverURL := ""
-		if coverMatch := seCoverRe.FindStringSubmatch(entryText); coverMatch != nil {
-			coverURL = coverMatch[1]
+		author := strings.TrimSpace(book.Find(`[property="schema:author"] [property="schema:name"]`).First().Text())
+		coverURL := book.Find("img").AttrOr("src", "")
+		if strings.HasPrefix(coverURL, "/") {
+			coverURL = base + coverURL
 		}
 
 		// Relevance check: query words must overlap with title+author.
@@ -106,15 +77,8 @@ func (s *StandardEbooks) Search(ctx context.Context, query string) ([]models.Sea
 			}
 		}
 		if len(qWords) > 0 && overlap == 0 {
-			continue
+			return true
 		}
-
-		// Derive EPUB URL using the configured base.
-		seURL := bookID
-		if !strings.HasPrefix(seURL, "http") {
-			seURL = base + bookID
-		}
-		path := strings.TrimPrefix(seURL, base+"/ebooks/")
 		epubURL := fmt.Sprintf("%s/ebooks/%s/downloads/%s.epub",
 			base, path, strings.ReplaceAll(path, "/", "_"))
 
@@ -129,7 +93,8 @@ func (s *StandardEbooks) Search(ctx context.Context, query string) ([]models.Sea
 			DownloadURL: epubURL,
 			Format:      "epub",
 		})
-	}
+		return len(results) < 15
+	})
 
 	return results, nil
 }
