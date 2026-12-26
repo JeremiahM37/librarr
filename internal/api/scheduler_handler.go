@@ -108,6 +108,9 @@ func (s *Server) handleSchedulerConfig(w http.ResponseWriter, r *http.Request) {
 		s.cfg.UpgradeKeepOldFiles = *req.KeepOldFiles
 		persist["upgrade_keep_old_files"] = *req.KeepOldFiles
 	}
+	if s.scheduler != nil {
+		s.scheduler.Kick()
+	}
 	if len(persist) > 0 {
 		if err := s.persistSettings(persist); err != nil {
 			slog.Warn("scheduler config applied but not persisted", "error", err)
