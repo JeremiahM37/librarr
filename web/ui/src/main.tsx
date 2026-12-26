@@ -1063,7 +1063,7 @@ function Settings({
       <AuthSettings sso={sso} />
       <AccountSettings />
       <GeneralSettings />
-      <div>
+      <div className="flex flex-wrap gap-2">
         <button
           data-action="qpNew"
           data-arg={media}
@@ -1223,7 +1223,7 @@ function Settings({
                   }))
                 }
               />
-              <span>{t("profile_size_to")}</span>
+              <span className="mx-2">{t("profile_size_to")}</span>
               <input
                 data-field="preferred_size_max"
                 type="number"
@@ -1274,51 +1274,53 @@ function Settings({
         ))}
       </div>
       <div>
-        <input
-          id="author-name"
-          placeholder={t("s_author_name")}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <label>
-          {t("s_author_interval")}
+        <div className="flex flex-wrap items-center gap-3">
           <input
-            id="author-interval"
-            type="number"
-            min="1"
-            value={authorInterval}
-            onChange={(e) => setAuthorInterval(Number(e.target.value))}
+            id="author-name"
+            placeholder={t("s_author_name")}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
           />
-        </label>
-        <label>
-          <input
-            id="author-auto-add"
-            type="checkbox"
-            checked={authorAutoAdd}
-            onChange={(e) => setAuthorAutoAdd(e.target.checked)}
-          />{" "}
-          {t("s_author_auto_add")}
-        </label>
-        <button
-          data-action="addAuthor"
-          onClick={() =>
-            void api("/api/authors/monitor", {
-              method: "POST",
-              body: JSON.stringify({
-                name,
-                check_interval_days: authorInterval,
-                auto_add: authorAutoAdd,
-              }),
-            })
-              .then(() => {
-                setName("");
-                return load();
+          <label>
+            {t("s_author_interval")}{" "}
+            <input
+              id="author-interval"
+              type="number"
+              min="1"
+              value={authorInterval}
+              onChange={(e) => setAuthorInterval(Number(e.target.value))}
+            />
+          </label>
+          <label>
+            <input
+              id="author-auto-add"
+              type="checkbox"
+              checked={authorAutoAdd}
+              onChange={(e) => setAuthorAutoAdd(e.target.checked)}
+            />{" "}
+            {t("s_author_auto_add")}
+          </label>
+          <button
+            data-action="addAuthor"
+            onClick={() =>
+              void api("/api/authors/monitor", {
+                method: "POST",
+                body: JSON.stringify({
+                  name,
+                  check_interval_days: authorInterval,
+                  auto_add: authorAutoAdd,
+                }),
               })
-              .catch((e) => setNotice(String(e)))
-          }
-        >
-          {t("s_author_follow")}
-        </button>
+                .then(() => {
+                  setName("");
+                  return load();
+                })
+                .catch((e) => setNotice(String(e)))
+            }
+          >
+            {t("s_author_follow")}
+          </button>
+        </div>
         {authors.map((a) => (
           <article data-author-id={a.id} key={a.id}>
             <strong>{a.name}</strong>

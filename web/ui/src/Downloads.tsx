@@ -95,14 +95,14 @@ export function Downloads({
   };
   return (
     <section id="tab-downloads" className="tab-content active">
-      <div className="flex justify-between">
+      <div className="flex flex-wrap justify-between gap-x-4 mb-3">
         <h2>
           {t("downloads_title")}{" "}
           <span id="dl-badge">
             {jobs.filter((job) => active.has(job.status)).length || ""}
           </span>
         </h2>
-        <div>
+        <div className="flex flex-wrap gap-x-4">
           <button
             id="downloads-refresh-btn"
             data-action="refreshDownloads"
@@ -132,6 +132,7 @@ export function Downloads({
       <div id="downloads-list" className="space-y-3">
         {jobs.map((job, index) => {
           const progress = job.progress ?? 0,
+            downloading = job.status === "downloading" && progress > 0,
             id = job.job_id ?? job.hash ?? String(index),
             retrying = pending.has(job.job_id ?? "");
           return (
@@ -140,12 +141,16 @@ export function Downloads({
               key={id}
               className="bg-slate-900 border rounded-xl p-4"
             >
-              <span data-download-status={job.status}>
-                {statuses.has(job.status)
-                  ? t(`status_${job.status}` as TranslationKey)
-                  : job.status}
-              </span>
-              {job.source && <span>{job.source}</span>}
+              <div className="flex flex-wrap gap-x-2">
+                <span data-download-status={job.status}>
+                  {statuses.has(job.status)
+                    ? t(`status_${job.status}` as TranslationKey)
+                    : job.status}
+                </span>
+                {job.source && (
+                  <span className="text-slate-400">{job.source}</span>
+                )}
+              </div>
               <h4 title={job.title ?? ""}>{job.title || t("unknown_title")}</h4>
               {job.detail && <p title={job.detail}>{job.detail}</p>}
               {(job.max_retries ?? 0) > 0 && (job.retry_count ?? 0) > 0 && (
@@ -160,42 +165,44 @@ export function Downloads({
                 </p>
               )}
               {job.error && <p className="text-red-400">{job.error}</p>}
-              {job.status === "downloading" && progress > 0 && (
-                <>
+              {downloading && (
+                <div
+                  role="progressbar"
+                  aria-valuenow={progress}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
                   <div
-                    role="progressbar"
-                    aria-valuenow={progress}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                  >
-                    <div
-                      className="progress-bar"
-                      style={{ width: `${progress}%` }}
-                    />
-                  </div>
+                    className="progress-bar"
+                    style={{ width: `${progress}%` }}
+                  />
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-x-3">
+                {downloading && (
                   <span>{formatUnit(locale, progress, "percent")}</span>
-                </>
-              )}
-              {job.size && <span>{job.size}</span>}
-              {job.speed && <span>{job.speed}</span>}
-              {(job.status === "error" || job.status === "dead_letter") && (
-                <button
-                  data-action="retryDownload"
-                  disabled={retrying}
-                  aria-busy={retrying || undefined}
-                  onClick={() => void retry(job)}
-                >
-                  {t(retrying ? "loading" : "retry")}
-                </button>
-              )}
-              {active.has(job.status) && (job.hash || job.job_id) && (
-                <button
-                  data-action="cancelDownload"
-                  onClick={() => void cancel(job)}
-                >
-                  {t("cancel")}
-                </button>
-              )}
+                )}
+                {job.size && <span>{job.size}</span>}
+                {job.speed && <span>{job.speed}</span>}
+                {(job.status === "error" || job.status === "dead_letter") && (
+                  <button
+                    data-action="retryDownload"
+                    disabled={retrying}
+                    aria-busy={retrying || undefined}
+                    onClick={() => void retry(job)}
+                  >
+                    {t(retrying ? "loading" : "retry")}
+                  </button>
+                )}
+                {active.has(job.status) && (job.hash || job.job_id) && (
+                  <button
+                    data-action="cancelDownload"
+                    onClick={() => void cancel(job)}
+                  >
+                    {t("cancel")}
+                  </button>
+                )}
+              </div>
             </article>
           );
         })}
