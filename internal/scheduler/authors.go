@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -19,6 +20,13 @@ import (
 // DefaultOpenLibraryURL is the Open Library origin the author monitor queries.
 const DefaultOpenLibraryURL = "https://openlibrary.org"
 
+const (
+	authorStartDelay = time.Minute
+	authorInterval   = time.Hour
+	// Open Library allows one request per second.
+	authorCheckPause = 2 * time.Second
+)
+
 // AuthorMonitor periodically checks Open Library for new works by monitored
 // authors and, per author, either adds them to the wanted list or only
 // notifies.
@@ -34,6 +42,7 @@ type AuthorMonitor struct {
 	webhookSender *webhook.Sender
 	client        *http.Client
 	baseURL       string
+	kick          chan struct{}
 	now           func() time.Time
 }
 
@@ -57,6 +66,7 @@ func NewAuthorMonitor(cfg *config.Config, database *db.DB, ws *webhook.Sender) *
 		webhookSender: ws,
 		client:        &http.Client{Timeout: 15 * time.Second},
 		baseURL:       DefaultOpenLibraryURL,
+		kick:          make(chan struct{}, 1),
 		now:           time.Now,
 	}
 }
@@ -69,8 +79,37 @@ func (am *AuthorMonitor) SetOpenLibraryURL(u string) {
 	}
 }
 
-// CheckAuthors checks every monitored author whose interval has elapsed.
-func (am *AuthorMonitor) CheckAuthors() {
+// Kick asks for a pass now, as after a settings change. It never blocks.
+func (am *AuthorMonitor) Kick() {
+	select {
+	case am.kick <- struct{}{}:
+	default:
+	}
+}
+
+// Start runs passes until ctx is cancelled: soon after start, then every hour
+// and after a kick. A pass only checks the authors that are due, and does
+// nothing while monitoring is off, so the setting applies without a restart.
+func (am *AuthorMonitor) Start(ctx context.Context) {
+	slog.Info("author monitor started", "enabled", am.cfg.AuthorMonitorEnabled)
+	timer := time.NewTimer(authorStartDelay)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			slog.Info("author monitor stopped")
+			return
+		case <-am.kick:
+		case <-timer.C:
+		}
+		am.CheckAuthors(ctx)
+		timer.Reset(authorInterval)
+	}
+}
+
+// CheckAuthors checks every monitored author whose interval has elapsed. It
+// stops early when ctx is cancelled.
+func (am *AuthorMonitor) CheckAuthors(ctx context.Context) {
 	if !am.cfg.AuthorMonitorEnabled {
 		return
 	}
@@ -82,11 +121,16 @@ func (am *AuthorMonitor) CheckAuthors() {
 	}
 
 	now := am.now()
+	checkedAny := false
 	for _, author := range authors {
 		interval := time.Duration(author.CheckIntervalDays) * 24 * time.Hour
 		if !author.LastChecked.IsZero() && now.Sub(author.LastChecked) < interval {
 			continue
 		}
+		if checkedAny && !sleepCtx(ctx, authorCheckPause) {
+			return
+		}
+		checkedAny = true
 		slog.Info("checking monitored author", "author", author.Name)
 		am.CheckAuthor(author)
 	}
