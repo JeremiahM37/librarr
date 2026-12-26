@@ -8,17 +8,20 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/JeremiahM37/librarr/internal/config"
 	"github.com/JeremiahM37/librarr/internal/netutil"
 	"github.com/JeremiahM37/librarr/internal/organize"
+	"github.com/JeremiahM37/librarr/internal/quality"
 	"github.com/JeremiahM37/librarr/internal/zlibraryparse"
 	"github.com/PuerkitoBio/goquery"
 )
@@ -459,14 +462,9 @@ func (d *DirectDownloader) downloadFileAttempt(client *http.Client, fileURL, tit
 		return "", 0, fmt.Errorf("create incoming dir: %w", err)
 	}
 
-	// Initial extension from Content-Type (may be corrected after inspecting bytes).
-	ext := ".epub"
-	if strings.Contains(contentType, "pdf") {
-		ext = ".pdf"
-	}
-
-	filePath := filepath.Join(d.cfg.IncomingDir, safeTitle+ext)
-	f, err := os.Create(filePath)
+	// The extension is only known once the content has been read.
+	partPath := filepath.Join(d.cfg.IncomingDir, safeTitle+".part")
+	f, err := os.Create(partPath)
 	if err != nil {
 		return "", 0, fmt.Errorf("create file: %w", err)
 	}
@@ -474,29 +472,24 @@ func (d *DirectDownloader) downloadFileAttempt(client *http.Client, fileURL, tit
 	written, err := io.Copy(f, resp.Body)
 	f.Close()
 	if err != nil {
-		os.Remove(filePath)
+		os.Remove(partPath)
 		return "", 0, fmt.Errorf("write file: %w", err)
 	}
 
 	if written < 1000 {
-		os.Remove(filePath)
+		os.Remove(partPath)
 		return "", 0, fmt.Errorf("downloaded file too small (%d bytes)", written)
 	}
 
-	// Detect actual file type from magic bytes and correct the extension if needed.
-	// Content-Type headers often lie (e.g., application/octet-stream) so we always
-	// verify by reading the file signature. This fixes #8.
-	actualExt, err := detectFileExtension(filePath)
+	ext, err := downloadExtension(partPath, announcedExtension(resp, fileURL))
 	if err != nil {
-		slog.Warn("failed to detect file type from content", "error", err, "path", filePath)
-	} else if actualExt != "" && actualExt != ext {
-		correctedPath := filepath.Join(d.cfg.IncomingDir, safeTitle+actualExt)
-		if err := os.Rename(filePath, correctedPath); err == nil {
-			slog.Info("corrected file extension based on content", "title", title,
-				"from", ext, "to", actualExt)
-			filePath = correctedPath
-			ext = actualExt
-		}
+		os.Remove(partPath)
+		return "", 0, fmt.Errorf("identify downloaded file: %w", err)
+	}
+	filePath := filepath.Join(d.cfg.IncomingDir, safeTitle+ext)
+	if err := os.Rename(partPath, filePath); err != nil {
+		os.Remove(partPath)
+		return "", 0, fmt.Errorf("rename downloaded file: %w", err)
 	}
 
 	slog.Info("file downloaded", "title", title, "size", written, "path", filePath)
@@ -757,44 +750,37 @@ func bytesContains(haystack, needle []byte) bool {
 	return strings.Contains(string(haystack), string(needle))
 }
 
-// detectFileExtension inspects the first bytes of a file and returns the
-// appropriate extension for its actual content. Returns "" if the format
-// is not recognized (caller should keep the original extension).
-// DetectFileExtension inspects file magic bytes and returns an appropriate extension.
-func DetectFileExtension(path string) (string, error) {
-	return detectFileExtension(path)
-}
-
-func detectFileExtension(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
+// announcedExtension returns the extension the server gives a file, from the
+// first of these that names a known book format: the Content-Disposition file
+// name, the URL after and before redirects, the Content-Type. All of them can be
+// wrong, so this only completes what downloadExtension reads in the file.
+func announcedExtension(resp *http.Response, fileURL string) string {
+	var names []string
+	if _, params, err := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); err == nil {
+		names = append(names, params["filename"])
 	}
-	defer f.Close()
-
-	var header [8]byte
-	n, err := f.Read(header[:])
-	if err != nil && err != io.EOF {
-		return "", err
+	if resp.Request != nil && resp.Request.URL != nil {
+		names = append(names, resp.Request.URL.Path)
 	}
-	if n < 4 {
-		return "", nil
+	if u, err := url.Parse(fileURL); err == nil {
+		names = append(names, u.Path)
 	}
-
-	// Magic byte signatures
+	for _, name := range names {
+		format := quality.FormatFromPath(name)
+		for _, known := range quality.KnownFormats {
+			if slices.Contains(known, format) {
+				return "." + format
+			}
+		}
+	}
+	contentType := resp.Header.Get("Content-Type")
 	switch {
-	case string(header[:5]) == "%PDF-":
-		return ".pdf", nil
-	case header[0] == 0x50 && header[1] == 0x4B && (header[2] == 0x03 || header[2] == 0x05):
-		// ZIP container — could be EPUB, CBZ, or plain ZIP. For ebook downloads,
-		// EPUB is overwhelmingly the most common format, so we assume it.
-		return ".epub", nil
-	case header[0] == 0x52 && header[1] == 0x61 && header[2] == 0x72 && header[3] == 0x21:
-		return ".cbr", nil // RAR, likely CBR in ebook context
-	case string(header[:4]) == "BOOK" || (header[0] == 0xEB && header[2] == 0x48):
-		return ".mobi", nil
+	case strings.Contains(contentType, "epub"):
+		return ".epub"
+	case strings.Contains(contentType, "pdf"):
+		return ".pdf"
 	}
-	return "", nil
+	return ""
 }
 
 // verifyEPUB validates that an EPUB file is a valid ZIP and its title matches.

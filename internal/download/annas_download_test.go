@@ -175,7 +175,7 @@ func TestParseAnnasFastDownloadURLAbsoluteAndRelative(t *testing.T) {
 
 func TestDownloadFromAnnasUsesFastDownloadWhenKeyConfigured(t *testing.T) {
 	const md5 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	epub := append([]byte("PK"), bytes.Repeat([]byte{'z'}, 2000)...)
+	epub := append([]byte("PK\x03\x04"), bytes.Repeat([]byte{'z'}, 2000)...)
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		header := make(http.Header)
 		switch {
@@ -217,7 +217,7 @@ func TestDownloadFromAnnasUsesFastDownloadWhenKeyConfigured(t *testing.T) {
 
 func TestDownloadFromAnnasFallsBackToLibgenWhenFastFails(t *testing.T) {
 	const md5 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	epub := append([]byte("PK"), bytes.Repeat([]byte{'y'}, 2000)...)
+	epub := append([]byte("PK\x03\x04"), bytes.Repeat([]byte{'y'}, 2000)...)
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		header := make(http.Header)
 		switch {
