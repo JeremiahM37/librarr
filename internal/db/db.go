@@ -372,6 +372,9 @@ func (d *DB) migrate() error {
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oidc_subject ON users(oidc_subject) WHERE oidc_subject != ''`,
 		// Cached cover searches; an empty url records a miss.
 		`CREATE TABLE IF NOT EXISTS cover_lookups (key TEXT PRIMARY KEY, url TEXT NOT NULL DEFAULT '', fetched_at REAL NOT NULL)`,
+		// When each background job's current wait started, so that a restart
+		// does not start it again.
+		`CREATE TABLE IF NOT EXISTS timers (name TEXT PRIMARY KEY, started_at REAL NOT NULL)`,
 		// Where each library item is shelved in Kavita or Audiobookshelf,
 		// as last found by the link sync.
 		`CREATE TABLE IF NOT EXISTS library_links (

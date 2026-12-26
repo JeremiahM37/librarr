@@ -645,3 +645,25 @@ func TestScheduler_Interval(t *testing.T) {
 		})
 	}
 }
+
+func TestScheduler_WaitStart(t *testing.T) {
+	now := time.Now()
+	cases := []struct {
+		name         string
+		stored, want time.Time
+	}{
+		{"none", time.Time{}, time.Time{}},
+		{"past", now.Add(-72 * time.Hour), now.Add(-72 * time.Hour)},
+		{"future, from a wrong clock", now.Add(72 * time.Hour), time.Time{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := &Scheduler{db: newTestDB(t)}
+			s.setWaitStart(now.Add(-time.Hour)) // replaced or cleared below
+			s.setWaitStart(c.stored)
+			if got := s.waitStart(); got.Sub(c.want).Abs() > time.Millisecond {
+				t.Fatalf("wait start = %v, want %v", got, c.want)
+			}
+		})
+	}
+}

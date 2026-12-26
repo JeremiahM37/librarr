@@ -17,7 +17,10 @@ import (
 
 // countingSource is a search source that finds nothing and counts its
 // searches. With one wanted item, that is the number of scans.
-type countingSource struct{ searches atomic.Int32 }
+type countingSource struct {
+	searches atomic.Int32
+	hang     chan struct{} // when set, searches hang until it is closed
+}
 
 func (c *countingSource) Name() string         { return "counting" }
 func (c *countingSource) Label() string        { return "Counting" }
@@ -26,6 +29,9 @@ func (c *countingSource) SearchTab() string    { return "main" }
 func (c *countingSource) DownloadType() string { return "direct" }
 func (c *countingSource) Search(context.Context, string) ([]models.SearchResult, error) {
 	c.searches.Add(1)
+	if c.hang != nil {
+		<-c.hang
+	}
 	return nil, nil
 }
 
@@ -39,24 +45,43 @@ func (c *countingSource) wantScansAfter(t *testing.T, d time.Duration, want int3
 	}
 }
 
-// schedulerLoopTest runs test against a server with one wanted item and a 24 h
-// interval. It runs in a synctest bubble: time.Sleep moves a fake clock, so
-// days pass at once.
-func schedulerLoopTest(t *testing.T, enabled bool, test func(t *testing.T, s *Server, src *countingSource)) {
+// schedulerBubble runs test with a server that has one wanted item, a 24 h
+// interval and no scheduler running yet. It runs in a synctest bubble:
+// time.Sleep moves a fake clock, so days pass at once.
+func schedulerBubble(t *testing.T, enabled bool, test func(t *testing.T, s *Server, src *countingSource)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		s := wantedTestServer(t)
 		s.cfg.SchedulerEnabled = enabled
-		src := &countingSource{}
-		mgr := search.NewManager(s.cfg, []search.Searcher{src}, search.NewHealthTracker(3, 300))
-		s.scheduler = scheduler.NewScheduler(s.cfg, s.db, mgr, nil, webhook.NewSender())
 		if _, err := s.db.AddWishlistItem("Dune", "Frank Herbert", "ebook"); err != nil {
 			t.Fatal(err)
 		}
-		go s.StartScheduler(t.Context())
-		synctest.Wait() // the loop has read its settings
+		test(t, s, &countingSource{})
+	})
+}
+
+// schedulerLoopTest is schedulerBubble with the scheduler running.
+func schedulerLoopTest(t *testing.T, enabled bool, test func(t *testing.T, s *Server, src *countingSource)) {
+	t.Helper()
+	schedulerBubble(t, enabled, func(t *testing.T, s *Server, src *countingSource) {
+		bootScheduler(t, s, src)
 		test(t, s, src)
 	})
+}
+
+// bootScheduler starts a new scheduler on s's database, as a server does when
+// it starts. The function it returns shuts it down.
+func bootScheduler(t *testing.T, s *Server, src *countingSource) (shutdown func()) {
+	t.Helper()
+	mgr := search.NewManager(s.cfg, []search.Searcher{src}, search.NewHealthTracker(3, 300))
+	s.scheduler = scheduler.NewScheduler(s.cfg, s.db, mgr, nil, webhook.NewSender())
+	ctx, cancel := context.WithCancel(t.Context())
+	go s.StartScheduler(ctx)
+	synctest.Wait() // the loop has read its settings
+	return func() {
+		cancel()
+		synctest.Wait()
+	}
 }
 
 func mustOK(t *testing.T, handler http.HandlerFunc, req *http.Request) {
@@ -130,4 +155,78 @@ func TestSchedulerLoop_ManualRunWorksWhenOff(t *testing.T) {
 		src.wantScansAfter(t, 0, 1)
 		src.wantScansAfter(t, 72*time.Hour, 1)
 	})
+}
+
+// The first start has no stored time, as after an update: it waits a full
+// interval. Later starts resume that wait, although no uptime reaches 24 h.
+func TestSchedulerLoop_RestartsKeepTheSchedule(t *testing.T) {
+	schedulerBubble(t, true, func(t *testing.T, s *Server, src *countingSource) {
+		for boot := 1; boot <= 10; boot++ {
+			shutdown := bootScheduler(t, s, src)
+			src.wantScansAfter(t, 23*time.Hour, int32(boot*23/24))
+			shutdown()
+		}
+	})
+}
+
+func TestSchedulerLoop_OverdueScanWaitsAfterStartup(t *testing.T) {
+	schedulerBubble(t, true, func(t *testing.T, s *Server, src *countingSource) {
+		shutdown := bootScheduler(t, s, src)
+		src.wantScansAfter(t, time.Hour, 0)
+		shutdown()
+		time.Sleep(72 * time.Hour)
+
+		bootScheduler(t, s, src)
+		src.wantScansAfter(t, 4*time.Minute, 0)
+		src.wantScansAfter(t, 2*time.Minute, 1)
+		src.wantScansAfter(t, 23*time.Hour, 1)
+		src.wantScansAfter(t, time.Hour, 2)
+	})
+}
+
+// A server that dies during a scan must not scan again at each start.
+func TestSchedulerLoop_CrashDuringScanDoesNotRepeatIt(t *testing.T) {
+	schedulerBubble(t, true, func(t *testing.T, s *Server, src *countingSource) {
+		src.hang = make(chan struct{})
+		defer close(src.hang)
+		bootScheduler(t, s, src) // never gets past its first scan
+		src.wantScansAfter(t, 25*time.Hour, 1)
+
+		for range 5 {
+			shutdown := bootScheduler(t, s, src)
+			src.wantScansAfter(t, time.Hour, 1)
+			shutdown()
+		}
+	})
+}
+
+func TestSchedulerLoop_TurningOnStartsAFullWait(t *testing.T) {
+	set := func(t *testing.T, s *Server, enabled bool) {
+		mustOK(t, s.handleSchedulerConfig, adminReq("PUT", "/api/scheduler/config", map[string]interface{}{"enabled": enabled}))
+		synctest.Wait()
+	}
+	cases := map[string]func(t *testing.T, s *Server, src *countingSource, shutdown func()){
+		"while running": func(t *testing.T, s *Server, src *countingSource, shutdown func()) {
+			set(t, s, false)
+			set(t, s, true)
+		},
+		"across restarts": func(t *testing.T, s *Server, src *countingSource, shutdown func()) {
+			shutdown()
+			s.cfg.SchedulerEnabled = false
+			bootScheduler(t, s, src)()
+			s.cfg.SchedulerEnabled = true
+			bootScheduler(t, s, src)
+		},
+	}
+	for name, offAndOn := range cases {
+		t.Run(name, func(t *testing.T) {
+			schedulerBubble(t, true, func(t *testing.T, s *Server, src *countingSource) {
+				shutdown := bootScheduler(t, s, src)
+				src.wantScansAfter(t, 20*time.Hour, 0)
+				offAndOn(t, s, src, shutdown)
+				src.wantScansAfter(t, 23*time.Hour, 0)
+				src.wantScansAfter(t, time.Hour, 1)
+			})
+		})
+	}
 }

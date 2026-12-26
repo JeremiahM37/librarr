@@ -153,26 +153,66 @@ func (s *Scheduler) interval() time.Duration {
 	return interval
 }
 
+// scanTimer is the stored timer of the scheduled scans.
+const scanTimer = "wanted_scan"
+
+// startupDelay keeps an overdue scan from starting along with the server.
+const startupDelay = 5 * time.Minute
+
+// waitStart returns when the current wait started, or the zero time when that
+// is unknown. A time in the future means the clock was wrong, and following it
+// could put the next scan off for years.
+func (s *Scheduler) waitStart() time.Time {
+	t, err := s.db.GetTimer(scanTimer)
+	if err != nil {
+		slog.Warn("scheduler: could not read the last scan time", "error", err)
+	}
+	if t.After(time.Now()) {
+		return time.Time{}
+	}
+	return t
+}
+
+// setWaitStart stores when the wait started, for waitStart to find after a
+// restart, and returns it.
+func (s *Scheduler) setWaitStart(t time.Time) time.Time {
+	if err := s.db.SetTimer(scanTimer, t); err != nil {
+		slog.Warn("scheduler: could not store the last scan time", "error", err)
+	}
+	return t
+}
+
 // Start scans the wanted list at the configured interval until ctx is
 // cancelled. It rereads the switch and the interval after a kick, so changing
 // them does not take a restart. The first scan comes one interval after the
-// scheduler is started or turned on; a scan already under way is not stopped.
+// scheduler is turned on; a scan already under way is not stopped.
+//
+// The start of the wait is stored, so a restart resumes it. It is stored
+// before the scan: a server that crashes during a scan must not scan again
+// each time it comes back.
 func (s *Scheduler) Start(ctx context.Context) {
+	earliest := time.Now().Add(startupDelay)
+	last := s.waitStart() // the last scan, or when the scheduler was turned on
 	var interval time.Duration
-	var last time.Time // the last scan, or when the scheduler was turned on
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for first := true; ; first = false {
 		if set := s.interval(); first || set != interval {
-			if interval == 0 {
-				last = time.Now()
-			}
 			interval = set
+			if interval == 0 {
+				last = s.setWaitStart(time.Time{})
+			} else if last.IsZero() {
+				last = s.setWaitStart(time.Now())
+			}
 			slog.Info("scheduler schedule set", "enabled", interval > 0, "interval", interval, "auto_download", s.cfg.SchedulerAutoDownload, "min_score", s.cfg.SchedulerMinScore, "auto_upgrade", s.cfg.AutoUpgradeEnabled)
 		}
 		timer.Stop()
 		if interval > 0 {
-			timer.Reset(time.Until(last.Add(interval)))
+			next := last.Add(interval)
+			if next.Before(earliest) {
+				next = earliest
+			}
+			timer.Reset(time.Until(next))
 		}
 
 		select {
@@ -181,7 +221,7 @@ func (s *Scheduler) Start(ctx context.Context) {
 			return
 		case <-s.kick:
 		case <-timer.C:
-			last = time.Now()
+			last = s.setWaitStart(time.Now())
 			s.RunCtx(ctx)
 		}
 	}
