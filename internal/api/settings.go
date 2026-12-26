@@ -257,6 +257,9 @@ func (s *Server) applyWantedSettings(data map[string]interface{}) {
 			}
 		}
 	}
+	if s.scheduler != nil {
+		s.scheduler.Kick()
+	}
 }
 
 // persistSettings merges values into settings.json without touching the
