@@ -240,6 +240,9 @@ func (s *Server) applyWantedSettings(data map[string]interface{}) {
 			*ptr = v
 		}
 	}
+	if _, ok := data["author_monitor_enabled"]; ok && s.authorMonitor != nil {
+		s.authorMonitor.Kick()
+	}
 	intKeys := map[string]struct {
 		ptr      *int
 		min, max int
