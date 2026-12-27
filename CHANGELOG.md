@@ -7,9 +7,12 @@ All notable changes to this fork are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- Drag-and-drop book upload (or **Add books**) on the Library tab: books are stored on the server, added to the library, listed in the OPDS feed and can be downloaded back from the library to the device in use (`GET /api/library/{id}/file`). Uploads read title and author from the book, keep one copy of a repeat, and are filed even when `FILE_ORG_ENABLED` is off.
 - `OIDC_EMBED_LOGIN`: show the identity provider's sign-in page (built for Warden) in an iframe on `/login`. CSP `frame-src` is opened for the issuer origin on `/login` only; the OIDC callback of an embedded login answers with a frameable-by-self page that moves the top window on, and errors return to `/login?sso_error=1`.
 
 ### Changed
+- With single sign-on enabled, Settings no longer shows User Management, invite codes or Two-Factor Authentication: the identity provider owns accounts and second factors. They are unchanged without SSO.
+- Library lists honour `page` and `q` (title/author filter) and report `pages`; the older `offset` still works. Previously only the newest 50 ebooks were reachable and the filter box did nothing.
 - Full UI redesign ("Midnight Library"): new palette, glass surfaces, animated aurora background, motion system with `prefers-reduced-motion` support.
 - Sign-in and first-run setup moved from a modal to a dedicated `/login` page (`login.html`, `auth.js`); the app redirects there when unauthenticated.
 

@@ -2152,12 +2152,18 @@ async function deleteRequestItem(id) {
 async function loadSettings() {
   loadConfig();
   loadSources();
-  loadTOTPStatus();
+  // With single sign-on the identity provider owns accounts and second factors, so Librarr's own
+  // user management, invites and authenticator-app setup have nothing to do: leave them out.
+  const sso = !!(state.config && state.config.oidc_enabled);
+  document.getElementById('user-mgmt-card')?.classList.toggle('hidden', sso);
+  if (!sso) loadTOTPStatus();
   loadSettingToggles();
   showChangePasswordIfMultiUser();
   if (state.currentRole === 'admin') {
-    loadUsers();
-    loadInviteCodes();
+    if (!sso) {
+      loadUsers();
+      loadInviteCodes();
+    }
     loadWebhooks();
     loadDuplicates();
   }

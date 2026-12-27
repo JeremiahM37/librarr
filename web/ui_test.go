@@ -249,3 +249,35 @@ func TestUploadListNeverUsesInnerHTMLForFileNames(t *testing.T) {
 		t.Error("the file name should be set through textContent")
 	}
 }
+
+// With single sign-on on, Settings must not offer Librarr's own user management
+// or authenticator-app setup: the identity provider owns both. The markup stays
+// for installs without it; the page decides from /api/config's oidc_enabled.
+func TestSettingsHidesLocalAccountSectionsUnderSSO(t *testing.T) {
+	js, html := appJS(t), string(IndexHTML)
+	if !regexp.MustCompile(`id="user-mgmt-card"`).MatchString(html) {
+		t.Fatal("index.html lost #user-mgmt-card, the whole User Management card")
+	}
+	from := regexp.MustCompile(`async function loadSettings\(`).FindStringIndex(js)
+	if from == nil {
+		t.Fatal("could not locate loadSettings")
+	}
+	end := regexp.MustCompile(`(?m)^\}`).FindStringIndex(js[from[0]:])
+	body := js[from[0] : from[0]+end[0]]
+	for _, want := range []string{
+		`oidc_enabled`,
+		`getElementById('user-mgmt-card')`,
+		`if (!sso) loadTOTPStatus()`,
+		`loadUsers()`,
+		`loadInviteCodes()`,
+	} {
+		if !regexp.MustCompile(regexp.QuoteMeta(want)).MatchString(body) {
+			t.Errorf("loadSettings no longer contains %q", want)
+		}
+	}
+	// the user list and invite codes are only loaded when sso is off
+	if m := regexp.MustCompile(`(?s)if \(!sso\) \{(.*?)\n    \}`).FindStringSubmatch(body); m == nil ||
+		!regexp.MustCompile(`loadUsers\(\)`).MatchString(m[1]) || !regexp.MustCompile(`loadInviteCodes\(\)`).MatchString(m[1]) {
+		t.Error("loadUsers and loadInviteCodes must be inside the `if (!sso)` block")
+	}
+}
