@@ -135,16 +135,17 @@ func main() {
 		}
 	}
 
-	// Start download completion watcher (torrents + SABnzbd).
-	watcher := download.NewWatcher(cfg, database, torrentClient, sab, organizer, targets, health)
-	go watcher.Start(ctx)
-
 	// Start audiobook folder scanner (Feature 21).
 	scanner := organize.NewAudiobookScanner(cfg, database, targets)
 	go scanner.Start(ctx)
 
 	// Create HTTP server (also initializes webhook sender, scheduler, series detector).
 	server := api.NewServer(cfg, database, searchMgr, downloadMgr, qb, transmission, rtorrent, sab, organizer, targets)
+
+	// Start download completion watcher (torrents + SABnzbd).
+	watcher := download.NewWatcher(cfg, database, torrentClient, sab, organizer, targets, health)
+	watcher.SetWebhookSender(server.WebhookSender())
+	go watcher.Start(ctx)
 
 	// Start scheduled search goroutine.
 	go server.StartScheduler(ctx)

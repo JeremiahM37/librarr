@@ -40,6 +40,30 @@ func (m *Manager) SetWebhookSender(ws *webhook.Sender) {
 	m.webhookSender = ws
 }
 
+// notifyDownload sends the final outcome of a download to the configured
+// webhooks. id is the value the download API reports for it: a job ID, a
+// torrent hash or an nzo_id, so a receiver can match the outcome to a request.
+func notifyDownload(ws *webhook.Sender, event webhook.EventType, id, name, mediaType, message string) {
+	if ws == nil {
+		return
+	}
+	title, status := "Download Complete", "completed"
+	if event == webhook.EventDownloadFailed {
+		title, status = "Download Failed", "failed"
+	}
+	ws.Send(webhook.Payload{
+		Event:   event,
+		Title:   title,
+		Message: netutil.SanitizeSensitiveText(message),
+		Status:  status,
+		Extra: map[string]interface{}{
+			"id":         id,
+			"name":       name,
+			"media_type": mediaType,
+		},
+	})
+}
+
 // NewManager creates a download manager.
 func NewManager(cfg *config.Config, database *db.DB, torrent TorrentClient, sab *SABnzbdClient, direct *DirectDownloader, organizer *organize.Organizer, targets *organize.LibraryTargets, health *search.HealthTracker) *Manager {
 	m := &Manager{
@@ -320,14 +344,7 @@ func (m *Manager) runAnnasDownload(job *models.DownloadJob) {
 		m.health.RecordFailure("annas", err.Error(), "download")
 		if isAnnasNoMatchError(err) {
 			m.updateJob(job, "dead_letter", "No LibGen match found", err.Error())
-			if m.webhookSender != nil {
-				m.webhookSender.Send(webhook.Payload{
-					Event:   webhook.EventDownloadFailed,
-					Title:   "Download Failed",
-					Message: fmt.Sprintf("'%s' could not be downloaded automatically: %s", job.Title, err.Error()),
-					Status:  "failed",
-				})
-			}
+			notifyDownload(m.webhookSender, webhook.EventDownloadFailed, job.ID, job.Title, job.MediaType, fmt.Sprintf("'%s' could not be downloaded automatically: %s", job.Title, err.Error()))
 			return
 		}
 		if job.RetryCount < job.MaxRetries {
@@ -339,14 +356,7 @@ func (m *Manager) runAnnasDownload(job *models.DownloadJob) {
 			}()
 		} else {
 			m.updateJob(job, "dead_letter", "Max retries exceeded", err.Error())
-			if m.webhookSender != nil {
-				m.webhookSender.Send(webhook.Payload{
-					Event:   webhook.EventDownloadFailed,
-					Title:   "Download Failed",
-					Message: fmt.Sprintf("'%s' failed after %d retries: %s", job.Title, job.MaxRetries, err.Error()),
-					Status:  "failed",
-				})
-			}
+			notifyDownload(m.webhookSender, webhook.EventDownloadFailed, job.ID, job.Title, job.MediaType, fmt.Sprintf("'%s' failed after %d retries: %s", job.Title, job.MaxRetries, err.Error()))
 		}
 		return
 	}
@@ -401,14 +411,7 @@ func (m *Manager) runAnnasDownload(job *models.DownloadJob) {
 	slog.Info("download completed", "title", job.Title, "source", "annas", "size", fileSize)
 
 	// Send webhook notification.
-	if m.webhookSender != nil {
-		m.webhookSender.Send(webhook.Payload{
-			Event:   webhook.EventDownloadComplete,
-			Title:   "Download Complete",
-			Message: fmt.Sprintf("'%s' downloaded from Anna's Archive (%s)", job.Title, search.HumanSize(fileSize)),
-			Status:  "completed",
-		})
-	}
+	notifyDownload(m.webhookSender, webhook.EventDownloadComplete, job.ID, job.Title, job.MediaType, fmt.Sprintf("'%s' downloaded from Anna's Archive (%s)", job.Title, search.HumanSize(fileSize)))
 }
 
 func isAnnasNoMatchError(err error) bool {
@@ -446,6 +449,7 @@ func (m *Manager) runDirectDownload(job *models.DownloadJob, fileURL, sourceID, 
 	if err != nil {
 		slog.Error("direct download failed", "title", job.Title, "error", err)
 		m.updateJob(job, "error", "", err.Error())
+		notifyDownload(m.webhookSender, webhook.EventDownloadFailed, job.ID, job.Title, job.MediaType, fmt.Sprintf("'%s' failed: %s", job.Title, err.Error()))
 		return
 	}
 
@@ -495,14 +499,7 @@ func (m *Manager) runDirectDownload(job *models.DownloadJob, fileURL, sourceID, 
 	slog.Info("download completed", "title", job.Title, "source", job.Source, "size", fileSize)
 
 	// Send webhook notification.
-	if m.webhookSender != nil {
-		m.webhookSender.Send(webhook.Payload{
-			Event:   webhook.EventDownloadComplete,
-			Title:   "Download Complete",
-			Message: fmt.Sprintf("'%s' downloaded (%s)", job.Title, search.HumanSize(fileSize)),
-			Status:  "completed",
-		})
-	}
+	notifyDownload(m.webhookSender, webhook.EventDownloadComplete, job.ID, job.Title, job.MediaType, fmt.Sprintf("'%s' downloaded (%s)", job.Title, search.HumanSize(fileSize)))
 }
 
 // GetDownloads returns combined download status from qBittorrent and background jobs.
