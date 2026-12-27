@@ -141,32 +141,6 @@ header.sticky.scrolled { box-shadow: 0 10px 30px -12px rgba(0,0,0,.7); }
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 
-/* Navigation: quiet pills with a sliding glow indicator (placed by ui-fx.js;
-   without JS the active tab keeps a static underline). */
-#main-nav { position: relative; scrollbar-width: none; }
-#main-nav::-webkit-scrollbar { display: none; }
-.nav-tab {
-  position: relative;
-  border-radius: 10px 10px 0 0;
-  transition: color .2s, background-color .2s;
-}
-.nav-tab:hover { background: rgba(255,255,255,.04); }
-.nav-tab svg { transition: transform .35s var(--ease-spring), color .2s; }
-.nav-tab:hover svg { transform: translateY(-1px) scale(1.12); }
-.nav-tab.active { color: #fff; border-color: var(--iris-500); }
-.nav-tab.active svg { color: var(--iris-300); }
-#main-nav.has-indicator .nav-tab.active { border-color: transparent; }
-.nav-indicator {
-  position: absolute; left: 0; bottom: 0;
-  height: 2px; width: var(--w, 0px);
-  transform: translateX(var(--x, 0px));
-  border-radius: 2px;
-  background: linear-gradient(90deg, var(--iris-500), var(--aqua));
-  box-shadow: 0 0 14px 1px rgba(132,112,255,.8);
-  transition: transform .5s var(--ease-out), width .5s var(--ease-out), opacity .2s;
-  pointer-events: none;
-}
-
 /* Sub-tabs (search / library media type): segmented pills. */
 .sub-tab, .lib-tab {
   border: 1px solid var(--glass-border);
@@ -569,9 +543,6 @@ html select[class*="bg-slate-"] option { background: var(--ink-900); color: #e8e
 .auth-private svg { width: 16px; height: 16px; flex: none; color: #34d399; }
 
 /* ---------- 7. responsive ---------- */
-.hamburger-btn { display: none; }
-.mobile-nav-overlay { display: none; }
-
 @media (max-width: 900px) {
   .auth-shell { grid-template-columns: 1fr; min-height: 100dvh; }
   .auth-hero { display: none; }
@@ -581,16 +552,7 @@ html select[class*="bg-slate-"] option { background: var(--ink-900); color: #e8e
 }
 
 @media (max-width: 640px) {
-  /* Hamburger menu toggle */
-  .hamburger-btn { display: flex; align-items: center; justify-content: center; padding: 0.5rem; }
-  #main-nav { display: none; flex-direction: column; position: absolute; top: 100%; left: 0; right: 0; background: rgba(13,19,36,.97); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); border-bottom: 1px solid rgba(255,255,255,.08); padding: 0.5rem; z-index: 40; gap: 0; border-radius: 0 0 18px 18px; box-shadow: 0 30px 60px -20px rgba(0,0,0,.8); }
-  #main-nav.mobile-open { display: flex; animation: tab-in .3s var(--ease-out); }
-  #main-nav .nav-tab { border-bottom: none; border-left: 3px solid transparent; border-radius: 10px; padding: 0.75rem 1rem; width: 100%; text-align: left; font-size: 0.95rem; }
-  #main-nav .nav-tab.active { border-left-color: var(--iris-500); border-bottom: none; background: rgba(132,112,255,.12); }
-  .nav-indicator { display: none; }
 
-  header .max-w-7xl { position: relative; }
-  #header-stats { display: none !important; }
   #search-input { font-size: 16px; } /* Prevent iOS zoom on focus */
   #search-results { grid-template-columns: 1fr 1fr !important; gap: 0.5rem; }
   .sub-tab { padding: 0.5rem 0.75rem; font-size: 0.8rem; }
@@ -602,7 +564,6 @@ html select[class*="bg-slate-"] option { background: var(--ink-900); color: #e8e
   }
 
   .book-card { margin-bottom: 0.5rem; }
-  main.flex-1 { padding-left: 0.75rem; padding-right: 0.75rem; }
   .auth-title { font-size: 1.65rem; }
 }
 

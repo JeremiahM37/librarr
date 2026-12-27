@@ -288,11 +288,11 @@ func TestSettingsHidesLocalAccountSectionsUnderSSO(t *testing.T) {
 func TestSettingsIsAdminOnlyInTheUI(t *testing.T) {
 	js, html := appJS(t), string(IndexHTML)
 	buttons := regexp.MustCompile(`<button[^>]*data-arg="settings"[^>]*>`).FindAllString(html, -1)
-	if len(buttons) != 2 {
-		t.Fatalf("expected the mobile and the desktop Settings buttons, found %d", len(buttons))
+	if len(buttons) < 1 {
+		t.Fatal("the Settings button is missing from the navigation")
 	}
 	for _, b := range buttons {
-		if !regexp.MustCompile(`data-admin-only`).MatchString(b) || !regexp.MustCompile(`class="hidden `).MatchString(b) {
+		if !regexp.MustCompile(`data-admin-only`).MatchString(b) || !regexp.MustCompile(`class="[^"]*\bhidden\b`).MatchString(b) {
 			t.Errorf("a Settings button is visible to everyone or not marked admin-only: %s", b)
 		}
 	}
@@ -309,5 +309,42 @@ func TestSettingsIsAdminOnlyInTheUI(t *testing.T) {
 	// the buttons are revealed once the role is known: after the user header is set, and when there are no accounts
 	if n := len(regexp.MustCompile(`applyRoleVisibility\(\);`).FindAllString(js, -1)); n < 3 {
 		t.Errorf("applyRoleVisibility is called %d times; it must run for a signed-in user, a signed-out header, and an instance without accounts", n)
+	}
+}
+
+// The app shell: a sidebar with grouped navigation, a top bar and a phone bottom
+// bar. They share the .nav-tab buttons, so switchTab keeps every one in step.
+func TestAppShellContract(t *testing.T) {
+	html, js := string(IndexHTML), appJS(t)
+	for _, id := range []string{`id="sidebar"`, `id="main-nav"`, `id="page-title"`, `id="quick-search"`, `id="bottom-nav"`, `id="content"`, `id="topbar-add"`, `id="sidebar-scrim"`} {
+		if !regexp.MustCompile(id).MatchString(html) {
+			t.Errorf("index.html lost %s", id)
+		}
+	}
+	if !regexp.MustCompile(`/static/css/shell\.css`).MatchString(html) {
+		t.Error("index.html does not load shell.css")
+	}
+	// every navigation button names its tab, and each tab has a panel
+	for _, m := range regexp.MustCompile(`data-action="switchTab" data-arg="(\w+)" data-tab="(\w+)"`).FindAllStringSubmatch(html, -1) {
+		if m[1] != m[2] {
+			t.Errorf("nav button data-arg=%q but data-tab=%q", m[1], m[2])
+		}
+		if !regexp.MustCompile(`id="tab-` + m[1] + `"`).MatchString(html) {
+			t.Errorf("nav button for %q has no #tab-%s panel", m[1], m[1])
+		}
+	}
+	// the bottom bar offers the menu, which must open the drawer
+	if !regexp.MustCompile(`(?s)id="bottom-nav".*?data-action="toggleMobileNav"`).MatchString(html) {
+		t.Error("the bottom bar has no Menu button to open the sidebar drawer")
+	}
+	for _, want := range []string{`function quickSearch(`, `document.body.dataset.tab = tab`, `aria-current`, `function setMobileNav(`} {
+		if !regexp.MustCompile(regexp.QuoteMeta(want)).MatchString(js) {
+			t.Errorf("app.js no longer contains %q", want)
+		}
+	}
+	// the sign-in page must not pick up the app shell's styles
+	login := string(LoginHTML)
+	if regexp.MustCompile(`shell\.css`).MatchString(login) {
+		t.Error("login.html must not load shell.css")
 	}
 }

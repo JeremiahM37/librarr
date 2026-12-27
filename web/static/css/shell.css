@@ -1,0 +1,371 @@
+/* ==========================================================================
+   Librarr - application shell
+   --------------------------------------------------------------------------
+   Loaded after app.css, by the main app only (the sign-in page does not use it).
+
+     1. shell            sidebar + content grid, drawer on small screens
+     2. sidebar          brand, grouped navigation, signed-in person
+     3. top bar          page title, quick search, the one primary action
+     4. bottom bar       thumb-reach navigation on phones
+     5. content          page rhythm, calmer surfaces, tidier controls
+     6. responsive       ≥1024 desktop · 640-1023 tablet · <640 phone
+     7. reduced motion
+
+   Design intent: quiet, dense where it helps (lists, grids), generous where it
+   reads (headings, search). One accent. Motion only to explain state changes.
+   ========================================================================== */
+
+:root {
+  --sb-w: 264px;
+  --topbar-h: 64px;
+  --surface-0: #080c18;
+  --surface-1: #0d1324;
+  --surface-2: #121a2e;
+  --line: rgba(255, 255, 255, .075);
+  --line-strong: rgba(255, 255, 255, .14);
+  --text-1: #eef1fa;
+  --text-2: #aab4cf;     /* 8.9:1 on surface-1 */
+  --text-3: #8591b0;     /* 5.6:1 on surface-1 */
+  --accent: #8470ff;
+  --accent-soft: rgba(132, 112, 255, .16);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+}
+
+/* ---------- 1. shell ---------- */
+.skip-link {
+  position: fixed; left: 12px; top: -48px; z-index: 100;
+  padding: 10px 16px; border-radius: 10px;
+  background: var(--accent); color: #fff; font-weight: 600; font-size: .875rem;
+  transition: top .15s;
+}
+.skip-link:focus { top: 12px; }
+
+/* The aurora and dot grid were beautiful but busy behind dense lists: keep a whisper. */
+body::before { opacity: .55; }
+body::after { opacity: .5; }
+
+.app-shell {
+  display: grid;
+  grid-template-columns: var(--sb-w) minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.app-main { min-width: 0; display: flex; flex-direction: column; }
+.content {
+  width: 100%;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.6vw, 32px);
+  outline: none;
+}
+
+/* ---------- 2. sidebar ---------- */
+.sidebar {
+  position: sticky; top: 0;
+  height: 100dvh;
+  display: flex; flex-direction: column; gap: 22px;
+  padding: 20px 14px 14px;
+  background: linear-gradient(180deg, rgba(13, 19, 36, .94), rgba(9, 13, 26, .96));
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+  z-index: 40;
+}
+.sb-brand { display: flex; align-items: center; gap: 12px; padding: 4px 8px 0; }
+.sb-brand .brand-mark { width: 40px; height: 40px; border-radius: 13px; }
+.sb-brand-text { min-width: 0; }
+.sb-brand .app-wordmark { font-size: 1.3rem; line-height: 1.1; }
+.sb-tag { margin-top: 2px; font-size: .72rem; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.sb-nav { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; }
+.sb-group {
+  margin: 14px 10px 6px;
+  font-size: .68rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase;
+  color: var(--text-3);
+}
+.sb-group:first-child { margin-top: 2px; }
+
+.sidebar .nav-tab {
+  position: relative;
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; min-height: 42px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  color: var(--text-2);
+  font-size: .9rem; font-weight: 500; text-align: left;
+  transition: background-color .18s, color .18s;
+}
+.sidebar .nav-tab:hover { background: rgba(255, 255, 255, .055); color: var(--text-1); }
+.sidebar .nav-tab.active {
+  color: #fff;
+  background: linear-gradient(90deg, rgba(132, 112, 255, .24), rgba(132, 112, 255, .07));
+}
+.sidebar .nav-tab.active::before {
+  content: ''; position: absolute; left: -14px; top: 9px; bottom: 9px; width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: linear-gradient(180deg, #b3a5ff, #8470ff 55%, #36d6e7);
+  box-shadow: 0 0 14px rgba(132, 112, 255, .7);
+}
+.nav-ico { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; transition: color .18s; }
+.nav-tab.active .nav-ico { color: #b3a5ff; }
+.nav-badge {
+  margin-left: auto; min-width: 22px; padding: 1px 7px;
+  border-radius: 999px; background: var(--accent); color: #fff;
+  font-size: .72rem; font-weight: 600; line-height: 1.5; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-foot { border-top: 1px solid var(--line); padding-top: 12px; }
+.sb-user {
+  align-items: center; gap: 10px;
+  padding: 8px; border-radius: 14px;
+  background: rgba(255, 255, 255, .035); border: 1px solid var(--line);
+}
+.sb-avatar {
+  display: grid; place-items: center; flex: none;
+  width: 36px; height: 36px; border-radius: 50%;
+  background: linear-gradient(140deg, #9c8aff, #5878ff);
+  color: #fff; font-weight: 700; font-size: .95rem;
+}
+.sb-user-text { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+.sb-username { font-size: .85rem; font-weight: 600; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-role { font-size: .72rem; color: var(--text-3); text-transform: capitalize; }
+.sb-logout {
+  display: grid; place-items: center; justify-content: center; align-items: center; flex: none;
+  width: 36px; height: 36px; border-radius: 10px;
+  color: var(--text-2); transition: background-color .18s, color .18s;
+}
+.sb-logout.hidden { display: none; }
+.sb-logout:hover { background: rgba(248, 113, 113, .14); color: #fca5a5; }
+.sb-logout svg { width: 18px; height: 18px; }
+
+.sidebar-scrim { display: none; }
+
+/* ---------- 3. top bar ---------- */
+header.topbar.sticky {
+  display: flex; align-items: center; gap: 14px;
+  min-height: var(--topbar-h);
+  padding: 10px clamp(16px, 2.6vw, 32px);
+  background: rgba(8, 12, 24, .72) !important;
+  border-bottom: 1px solid var(--line) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  z-index: 30;
+}
+header.topbar.sticky.scrolled { box-shadow: 0 12px 28px -16px rgba(0, 0, 0, .8); }
+.topbar-title {
+  font-size: 1.2rem; font-weight: 650; letter-spacing: -.01em; color: var(--text-1);
+  white-space: nowrap; margin-right: 6px;
+}
+.topbar-search {
+  position: relative; display: flex; align-items: center;
+  margin-left: auto; width: min(380px, 100%); flex: 0 1 380px;
+}
+.topbar-search svg { position: absolute; left: 12px; width: 18px; height: 18px; color: var(--text-3); pointer-events: none; }
+.topbar-search input {
+  width: 100%; height: 42px; padding: 0 40px 0 38px;
+  border-radius: 12px; font-size: .9rem; color: var(--text-1);
+  background: rgba(255, 255, 255, .045); border: 1px solid var(--line);
+  transition: border-color .18s, background-color .18s, box-shadow .18s;
+}
+.topbar-search input::placeholder { color: var(--text-3); }
+.topbar-search input:hover { border-color: var(--line-strong); }
+.topbar-search input:focus { outline: none; background: rgba(255, 255, 255, .07); border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.topbar-search input::-webkit-search-cancel-button { display: none; }
+.topbar-search kbd {
+  position: absolute; right: 10px; display: grid; place-items: center;
+  width: 22px; height: 22px; border-radius: 6px;
+  border: 1px solid var(--line-strong); color: var(--text-3);
+  font: 600 .72rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  pointer-events: none; transition: opacity .15s;
+}
+.topbar-search input:focus ~ kbd { opacity: 0; }
+
+.topbar-stats { font-size: .8rem; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.topbar-stats.hidden { display: none; }
+.topbar-add {
+  display: inline-flex; align-items: center; gap: 8px; flex: none;
+  height: 42px; padding: 0 16px; border-radius: 12px;
+  font-size: .9rem; font-weight: 600; color: #fff;
+  background: linear-gradient(135deg, #8b78ff, #6d54f5 55%, #5878ff);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 8px 22px -10px rgba(109, 84, 245, .9);
+  transition: transform .18s, filter .18s;
+}
+.topbar-add svg { width: 18px; height: 18px; }
+.topbar-add:hover { filter: brightness(1.1); }
+.topbar-add:active { transform: scale(.97); }
+/* These tabs have their own large search field: do not offer two. */
+body[data-tab="search"] .topbar-search, body[data-tab="discover"] .topbar-search { visibility: hidden; }
+/* The library header has its own Add books button: one primary action per screen. */
+body[data-tab="library"] .topbar-add { display: none; }
+
+.hamburger-btn {
+  display: none; place-items: center; flex: none;
+  width: 44px; height: 44px; margin-left: -8px; border-radius: 12px; color: var(--text-2);
+}
+.hamburger-btn:hover { background: rgba(255, 255, 255, .06); color: #fff; }
+.hamburger-btn svg { width: 24px; height: 24px; }
+
+/* ---------- 4. bottom bar ---------- */
+.bottom-nav { display: none; }
+
+/* ---------- 5. content ---------- */
+/* Panels: solid, quiet surfaces. (app.css gave every panel a blur filter; on a long
+   settings page that is dozens of blurred layers for no visible gain.) */
+html [class*="bg-slate-900"][class*="rounded-xl"]:not(.book-card):not(.modal-panel),
+html [class*="bg-slate-900"][class*="rounded-lg"]:not(.book-card):not(button):not(input):not(select) {
+  background: var(--surface-1);
+  border-color: var(--line);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Section headings inside tabs */
+.tab-content > .flex > h2, .tab-content h2.text-xl { font-size: 1.05rem; letter-spacing: -.005em; }
+.tab-content.active { animation: tab-in .28s var(--ease-out); }
+
+/* Segmented controls (search type, library type) */
+.sub-tab, .lib-tab {
+  border-radius: 999px !important;
+  padding: 7px 16px !important;
+  font-size: .85rem !important; font-weight: 550 !important;
+  color: var(--text-2);
+  background: rgba(255, 255, 255, .035) !important;
+  border: 1px solid var(--line);
+}
+.sub-tab:hover, .lib-tab:hover { transform: none; color: var(--text-1); border-color: var(--line-strong); }
+.sub-tab.active, .lib-tab.active {
+  color: #fff;
+  background: var(--accent-soft) !important;
+  border-color: rgba(156, 138, 255, .55);
+  box-shadow: none;
+}
+
+/* Library toolbar: media-type tabs on the left, filter and the add action together on the right */
+#tab-library > .flex:first-child > .flex.overflow-x-auto { margin-right: auto; }
+#tab-library > .flex:first-child > #library-search { order: 1; min-width: 220px; height: 42px; border-radius: 12px; }
+#tab-library > .flex:first-child > .flex.items-center { order: 2; }
+
+/* Settings: long forms read better in a column than stretched across a wide screen */
+#tab-settings { max-width: 920px; margin: 0 auto; }
+#tab-calendar, #tab-requests, #tab-wishlist { max-width: 1100px; }
+
+/* The big search box: a clear, calm focal point */
+#search-input, #discover-input {
+  background: var(--surface-1) !important;
+  border-color: var(--line-strong) !important;
+  border-radius: 16px;
+}
+#search-input:focus, #discover-input:focus { border-color: var(--accent) !important; box-shadow: 0 0 0 4px var(--accent-soft); }
+
+/* Book cards: flat, bordered, lift a few pixels. Quieter than the old glow. */
+.book-card {
+  background: var(--surface-1) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 16px !important;
+  box-shadow: none;
+}
+.book-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(156, 138, 255, .45) !important;
+  box-shadow: 0 18px 36px -20px rgba(0, 0, 0, .85);
+}
+.book-card:hover img { transform: scale(1.03); }
+.book-card::before { display: none; }
+
+/* Result grids: more columns on wide screens so more fits without scrolling. */
+#library-results, #search-results, #discover-results {
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)) !important;
+  gap: 16px !important;
+}
+
+/* Secondary buttons: consistent height and radius */
+html button[class*="bg-slate-800"]:not(.sub-tab):not(.lib-tab):not(.sort-btn) { border-radius: 10px; }
+
+/* Visible focus on dark surfaces, everywhere */
+.sidebar :focus-visible, .bottom-nav :focus-visible, .topbar :focus-visible { outline: 2px solid #b3a5ff; outline-offset: 2px; }
+
+/* ---------- 6. responsive ---------- */
+@media (max-width: 1023px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
+
+  /* The sidebar becomes a drawer. */
+  .sidebar {
+    position: fixed; top: 0; bottom: 0; left: 0; height: auto;
+    width: min(86vw, 312px);
+    padding-top: calc(20px + env(safe-area-inset-top, 0px));
+    transform: translateX(-104%); visibility: hidden;
+    box-shadow: 30px 0 60px -30px rgba(0, 0, 0, .8);
+    transition: transform .28s var(--ease-out), visibility 0s linear .28s;
+    z-index: 60;
+  }
+  body.nav-open .sidebar { transform: none; visibility: visible; transition-delay: 0s; }
+  .sidebar .nav-tab.active::before { left: -14px; }
+  .sidebar-scrim {
+    display: block; position: fixed; inset: 0; z-index: 55;
+    background: rgba(4, 6, 14, .66);
+    -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+    opacity: 0; visibility: hidden;
+    transition: opacity .25s, visibility 0s linear .25s;
+  }
+  body.nav-open .sidebar-scrim { opacity: 1; visibility: visible; transition-delay: 0s; }
+  body.nav-open { overflow: hidden; }
+
+  .hamburger-btn { display: grid; }
+
+  /* Room for the bottom bar, and toasts above it. */
+  .content { padding-bottom: calc(88px + var(--safe-b)); }
+  #toast-container { bottom: calc(80px + var(--safe-b)) !important; right: 12px !important; left: 12px; max-width: none !important; }
+
+  .bottom-nav {
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+    padding: 6px 6px calc(6px + var(--safe-b));
+    background: rgba(9, 13, 26, .9);
+    border-top: 1px solid var(--line);
+    -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%);
+  }
+  .bn-item {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    min-height: 56px; padding: 6px 2px; border-radius: 14px;
+    font-size: .75rem; font-weight: 550; color: var(--text-3);
+    transition: color .18s;
+  }
+  .bn-item .nav-ico { width: 24px; height: 24px; }
+  .bn-item.active { color: #fff; }
+  .bn-item.active .nav-ico { color: #b3a5ff; }
+  .bn-item.active::after {
+    content: ''; position: absolute; top: 2px; width: 28px; height: 3px; border-radius: 0 0 4px 4px;
+    background: linear-gradient(90deg, #8470ff, #36d6e7);
+  }
+  .bn-item:active { background: rgba(255, 255, 255, .06); }
+}
+
+@media (max-width: 767px) {
+  .topbar-stats { display: none; }
+  .topbar-search { flex-basis: 220px; }
+  #library-results, #search-results, #discover-results { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important; gap: 12px !important; }
+}
+
+@media (max-width: 639px) {
+  .topbar-search { display: none; }
+  .topbar-title { margin-right: auto; }
+  .topbar-add { width: 44px; padding: 0; justify-content: center; }
+  .topbar-add span { display: none; }
+  #search-input, #discover-input, .topbar-search input { font-size: 16px; } /* no iOS zoom on focus */
+  .content { padding-left: 14px; padding-right: 14px; }
+}
+
+@media (min-width: 1024px) {
+  /* Wide screens: the drawer machinery is off; the bottom bar and menu button do not exist. */
+  .bottom-nav, .sidebar-scrim { display: none; }
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) {
+  :root { --sb-w: 232px; }
+}
+
+/* ---------- 7. reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .sidebar-scrim { transition-duration: .001ms !important; }
+  .book-card:hover { transform: none; }
+}

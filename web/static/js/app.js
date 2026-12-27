@@ -276,6 +276,8 @@ function updateUserHeader(username, role) {
     document.getElementById('header-user').classList.remove('hidden');
     document.getElementById('header-user').classList.add('flex');
     document.getElementById('header-username').textContent = username;
+    const av = document.getElementById('header-avatar');
+    if (av) av.textContent = (username.trim()[0] || '?').toUpperCase();
     document.getElementById('header-role').textContent = role || 'user';
     document.getElementById('logout-btn').classList.remove('hidden');
     document.getElementById('logout-btn').classList.add('flex');
@@ -305,16 +307,45 @@ async function doLogout() {
 // ============================================================
 // MOBILE NAV
 // ============================================================
-function toggleMobileNav() {
-  const nav = document.getElementById('main-nav');
-  nav.classList.toggle('mobile-open');
+// On small screens the sidebar is a drawer; on desktop it is always in view and these do nothing.
+function setMobileNav(open) {
+  document.body.classList.toggle('nav-open', open);
+  document.querySelectorAll('[aria-controls="sidebar"]').forEach(b => b.setAttribute('aria-expanded', String(open)));
+  const sb = document.getElementById('sidebar');
+  if (open && sb && window.matchMedia('(max-width: 1023px)').matches) {
+    const target = sb.querySelector('.nav-tab.active') || sb.querySelector('.nav-tab');
+    if (target) target.focus({ preventScroll: true });
+  }
 }
+function toggleMobileNav() { setMobileNav(!document.body.classList.contains('nav-open')); }
+function closeMobileNav() { setMobileNav(false); }
 
-// Close mobile nav when a tab is selected
-function closeMobileNav() {
-  const nav = document.getElementById('main-nav');
-  nav.classList.remove('mobile-open');
+// QUICK SEARCH + KEYBOARD SHORTCUTS
+// ============================================================
+// The top bar's search works from any tab: it opens Search and runs the query.
+function quickSearch(q) {
+  q = q.trim();
+  if (!q) return;
+  switchTab('search');
+  const box = document.getElementById('search-input');
+  box.value = q;
+  doSearch(q);
 }
+document.getElementById('quick-search')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { quickSearch(e.target.value); e.target.value = ''; e.target.blur(); }
+  if (e.key === 'Escape') e.target.blur();
+});
+document.addEventListener('keydown', (e) => {
+  const tag = (document.activeElement && document.activeElement.tagName) || '';
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (document.activeElement && document.activeElement.isContentEditable);
+  if (e.key === 'Escape' && document.body.classList.contains('nav-open')) { closeMobileNav(); return; }
+  if (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    const qs = document.getElementById('quick-search');
+    if (qs && qs.offsetParent !== null) qs.focus();
+    else { switchTab('search'); document.getElementById('search-input').focus(); }
+  }
+});
 
 // TAB NAVIGATION
 // ============================================================
@@ -336,10 +367,18 @@ function switchTab(tab) {
   closeMobileNav();
   state.currentTab = tab;
 
-  // Update nav
+  // Update nav (sidebar and bottom bar share the .nav-tab buttons)
   document.querySelectorAll('.nav-tab').forEach(el => {
-    el.classList.toggle('active', el.dataset.tab === tab);
+    const on = el.dataset.tab === tab;
+    el.classList.toggle('active', on);
+    if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
   });
+  document.body.dataset.tab = tab;
+  const navBtn = document.querySelector('#main-nav .nav-tab[data-tab="' + tab + '"] [data-i18n]');
+  const title = document.getElementById('page-title');
+  if (title && navBtn) { title.textContent = navBtn.textContent; title.dataset.i18n = navBtn.dataset.i18n; }
+  const main = document.getElementById('content');
+  if (main) window.scrollTo({ top: 0 });
 
   // Update content
   document.querySelectorAll('.tab-content').forEach(el => {
@@ -3336,6 +3375,7 @@ const CLICK_ACTIONS = {
   testConnection: el => testConnection(el.dataset.arg),
   saveIntegration: el => saveIntegration(el.dataset.arg),
   toggleMobileNav: () => toggleMobileNav(),
+  closeMobileNav: () => closeMobileNav(),
   showLoginForm: () => showLoginForm(),
   showRegisterForm: () => showRegisterForm(),
   showWishlistForm: () => showWishlistForm(),

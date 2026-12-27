@@ -8,6 +8,15 @@ const I18N = {
   en: {
     // Navigation
     nav_search: 'Search',
+    nav_menu: 'Menu',
+    nav_group_discover: 'Discover',
+    nav_group_collection: 'Collection',
+    nav_group_activity: 'Activity',
+    nav_group_system: 'System',
+    quick_search: 'Quick search',
+    quick_search_ph: 'Search for a book…',
+    skip_to_content: 'Skip to content',
+    upload_add_title: 'Add books from your device',
     nav_library: 'Library',
     nav_downloads: 'Downloads',
     nav_wishlist: 'Wishlist',

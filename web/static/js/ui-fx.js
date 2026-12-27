@@ -66,35 +66,6 @@
     }, { passive: true });
   }
 
-  // ---- Sliding nav indicator ------------------------------------------------
-  var nav = document.getElementById('main-nav');
-  if (nav) {
-    var bar = document.createElement('span');
-    bar.className = 'nav-indicator';
-    bar.setAttribute('aria-hidden', 'true');
-    nav.appendChild(bar);
-
-    var lastX = -1, lastW = -1;
-    var place = function () {
-      var active = nav.querySelector('.nav-tab.active');
-      // On the mobile drawer the indicator is hidden by CSS; skip the work.
-      if (!active || nav.offsetParent === null) return;
-      var x = active.offsetLeft, w = active.offsetWidth;
-      if (x === lastX && w === lastW) return;   // no-op: never feed our own observers
-      lastX = x; lastW = w;
-      bar.style.setProperty('--x', x + 'px');
-      bar.style.setProperty('--w', w + 'px');
-      if (!nav.classList.contains('has-indicator')) nav.classList.add('has-indicator');
-    };
-    place();
-    // Only react to the active tab changing (switchTab toggles .active on the buttons).
-    var obs = new MutationObserver(place);
-    nav.querySelectorAll('.nav-tab').forEach(function (b) { obs.observe(b, { attributes: true, attributeFilter: ['class'] }); });
-    if ('ResizeObserver' in window) new ResizeObserver(place).observe(nav); // badges/fonts change tab widths
-    window.addEventListener('resize', place);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(place);
-  }
-
   // ---- Cursor-following spotlight on cards ------------------------------------
   // One delegated listener (cards are re-rendered constantly); writes two CSS
   // variables the ::before gradient reads. Skipped for touch / reduced motion.
