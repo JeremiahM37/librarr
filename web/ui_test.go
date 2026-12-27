@@ -85,3 +85,106 @@ func TestNoThirdPartyTOTPQR(t *testing.T) {
 		t.Error("app.js builds a TOTP QR code through a third-party service; the secret must not leave the instance")
 	}
 }
+
+// ---- the sign-in page ----
+//
+// login.html, auth.js and i18n.js are three files that must agree. A stray brace
+// in auth.js once stopped the script from running at all; the page then fell
+// back to the local form and the identity provider's frame never appeared, with
+// no error anywhere. These tests pin what the files promise each other.
+
+func staticFile(t *testing.T, name string) string {
+	t.Helper()
+	b, err := StaticFS.ReadFile("static/" + name)
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	return string(b)
+}
+
+func uniqueMatches(re, s string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, m := range regexp.MustCompile(re).FindAllStringSubmatch(s, -1) {
+		if !seen[m[1]] {
+			seen[m[1]] = true
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+// Every element auth.js looks up by id is on the page; a missing one throws and
+// stops the script half way through.
+func TestLoginScriptElementsExist(t *testing.T) {
+	js, html := staticFile(t, "js/auth.js"), string(LoginHTML)
+	ids := uniqueMatches(`\$\('([A-Za-z0-9_-]+)'\)`, js)
+	if len(ids) < 10 {
+		t.Fatalf("found only %d element lookups in auth.js; the scan is broken", len(ids))
+	}
+	for _, id := range ids {
+		if !regexp.MustCompile(`id="` + regexp.QuoteMeta(id) + `"`).MatchString(html) {
+			t.Errorf("auth.js looks up #%s but login.html has no such element", id)
+		}
+	}
+}
+
+// Every button on the page that carries data-action has a branch in auth.js.
+func TestLoginActionsAreHandled(t *testing.T) {
+	js, html := staticFile(t, "js/auth.js"), string(LoginHTML)
+	actions := uniqueMatches(`data-action="([A-Za-z0-9_]+)"`, html)
+	if len(actions) == 0 {
+		t.Fatal("found no data-action attributes in login.html; the scan is broken")
+	}
+	for _, a := range actions {
+		if !regexp.MustCompile(`act === '` + regexp.QuoteMeta(a) + `'`).MatchString(js) {
+			t.Errorf("login.html wires data-action=%q but auth.js has no branch for it", a)
+		}
+	}
+	// the script also creates this button's action itself
+	if !regexp.MustCompile(`act === 'reloadPage'`).MatchString(js) {
+		t.Error("auth.js lost its reloadPage action, used by the connection-error screen")
+	}
+}
+
+// Every script and stylesheet the page loads is shipped.
+func TestLoginAssetsAreShipped(t *testing.T) {
+	html := string(LoginHTML)
+	refs := append(uniqueMatches(`src="/static/([^"?]+)`, html), uniqueMatches(`href="/static/([^"?]+)`, html)...)
+	if len(refs) < 4 {
+		t.Fatalf("found only %d assets in login.html; the scan is broken", len(refs))
+	}
+	for _, r := range refs {
+		if _, err := StaticFS.ReadFile("static/" + r); err != nil {
+			t.Errorf("login.html loads /static/%s but it is not embedded", r)
+		}
+	}
+}
+
+// Every text key the page or its script asks for exists, so no raw key name is
+// ever shown to a person.
+func TestLoginTextKeysExist(t *testing.T) {
+	i18n := staticFile(t, "js/i18n.js")
+	en := i18n[regexp.MustCompile(`(?m)^  en: \{`).FindStringIndex(i18n)[0]:]
+	keys := uniqueMatches(`data-i18n[a-z-]*="([A-Za-z0-9_]+)"`, string(LoginHTML))
+	keys = append(keys, uniqueMatches(`\bt\('([A-Za-z0-9_]+)'\)`, staticFile(t, "js/auth.js"))...)
+	if len(keys) < 15 {
+		t.Fatalf("found only %d text keys; the scan is broken", len(keys))
+	}
+	for _, k := range keys {
+		if !regexp.MustCompile(`(?m)^    ` + regexp.QuoteMeta(k) + `:`).MatchString(en) {
+			t.Errorf("the sign-in page uses the text key %q but i18n.js does not define it", k)
+		}
+	}
+}
+
+// Signing out must land on the page that asks the provider for a fresh sign-in;
+// landing on a plain /login would sign the person straight back in.
+func TestLogoutLandsOnAFreshSignIn(t *testing.T) {
+	if !regexp.MustCompile(`location\.replace\('/login\?signed_out=1'\)`).MatchString(appJS(t)) {
+		t.Error("doLogout no longer sends the browser to /login?signed_out=1")
+	}
+	if !regexp.MustCompile(`loadSSOFrame\(/\[\?&\]signed_out=1`).MatchString(staticFile(t, "js/auth.js")) {
+		t.Error("auth.js no longer loads the sign-in frame with a forced fresh sign-in after ?signed_out=1")
+	}
+}

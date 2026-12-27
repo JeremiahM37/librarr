@@ -4,11 +4,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/JeremiahM37/librarr/internal/config"
+	"github.com/JeremiahM37/librarr/web"
 	"golang.org/x/oauth2"
 )
 
@@ -131,5 +134,35 @@ func TestOIDCEmbeddedRetryForcesFreshSignIn(t *testing.T) {
 	}
 	if got := prompt("?retry=1"); got != "" {
 		t.Errorf("non-embedded retry must not change the flow, prompt = %q", got)
+	}
+}
+
+// The page that breaks out of the frame only follows addresses its script
+// knows. If the server starts sending one the script does not list, the person
+// is left looking at a blank frame; so every target the callback can send must
+// be in the script's list, and the list must not grow beyond them.
+func TestFrameReturnTargetsMatchTheBreakOutScript(t *testing.T) {
+	js, err := web.StaticFS.ReadFile("static/js/embed-return.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"/", "/login?sso_error=1", "/login?sso_error=unverified"} {
+		rr := httptest.NewRecorder()
+		frameReturn(rr, target)
+		if !strings.Contains(rr.Body.String(), `data-next="`+target+`"`) {
+			t.Errorf("frameReturn(%q) did not emit it", target)
+		}
+		if !strings.Contains(string(js), "'"+target+"'") {
+			t.Errorf("the server can send %q but embed-return.js does not accept it", target)
+		}
+	}
+	oidc, err := os.ReadFile("oidc.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range regexp.MustCompile(`"(/login\?sso_error=[a-z0-9]+)"`).FindAllStringSubmatch(string(oidc), -1) {
+		if !strings.Contains(string(js), "'"+m[1]+"'") {
+			t.Errorf("oidc.go sends %q but embed-return.js does not accept it", m[1])
+		}
 	}
 }
