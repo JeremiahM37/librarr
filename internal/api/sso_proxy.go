@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 
@@ -212,10 +214,117 @@ func unusablePasswordHash() (string, error) {
 	return hashPassword(hex.EncodeToString(seed))
 }
 
+// zitadelRoleClaim matches Zitadel's project-role claims: an object whose keys are role names.
+var zitadelRoleClaim = regexp.MustCompile(`^urn:zitadel:iam:org:project(:\d+)?:roles$`)
+
+// rolesFromClaims collects the role names an ID token carries, lower-cased and
+// without repeats. Identity providers disagree on where roles go, so all the
+// usual places are read: "roles" and "permissions" (a list of names), Zitadel's
+// project-role claims (an object keyed by role), and one extra claim the
+// operator names (a list, an object keyed by role, or a single string).
+func rolesFromClaims(raw map[string]interface{}, extraClaim string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(name string) {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if name != "" && !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	collect := func(v interface{}) {
+		switch x := v.(type) {
+		case []interface{}:
+			for _, e := range x {
+				if str, ok := e.(string); ok {
+					add(str)
+				}
+			}
+		case map[string]interface{}:
+			for k := range x {
+				add(k)
+			}
+		case string:
+			add(x)
+		}
+	}
+	for k, v := range raw {
+		if k == "roles" || k == "permissions" || (extraClaim != "" && k == extraClaim) || zitadelRoleClaim.MatchString(k) {
+			collect(v)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func hasRole(roles []string, want string) bool {
+	want = strings.ToLower(strings.TrimSpace(want))
+	for _, r := range roles {
+		if r == want {
+			return true
+		}
+	}
+	return false
+}
+
+// roleFromProvider is the Librarr role the identity provider's roles call for:
+// admin when the configured admin role is present, otherwise an ordinary user.
+func roleFromProvider(cfg *config.Config, roles []string) string {
+	if hasRole(roles, cfg.OIDCAdminRole) {
+		return "admin"
+	}
+	if cfg.OIDCDefaultRole == "" || cfg.OIDCDefaultRole == "admin" {
+		return "user"
+	}
+	return cfg.OIDCDefaultRole
+}
+
+// syncOIDCRole makes a signed-in person's Librarr role follow the identity
+// provider, so granting or removing the admin role there is the only place it
+// is managed. It never demotes the last admin (a misconfigured provider must not
+// lock everyone out), and ends a demoted person's older sessions, which carry
+// the old role.
+func syncOIDCRole(cfg *config.Config, database *db.DB, sessions *SessionStore, user *models.User, roles []string) {
+	if !cfg.HasOIDCRoles() || user == nil {
+		return
+	}
+	want := roleFromProvider(cfg, roles)
+	if user.Role == want {
+		return
+	}
+	if user.Role == "admin" {
+		admins := 0
+		if all, err := database.ListUsers(); err == nil {
+			for _, u := range all {
+				if u.Role == "admin" {
+					admins++
+				}
+			}
+		}
+		if admins <= 1 {
+			slog.Warn("OIDC: this is the only admin and the provider does not grant the admin role; keeping admin so Librarr cannot be locked out. Give them the role in the identity provider",
+				"user", user.Username, "admin_role", cfg.OIDCAdminRole, "roles_seen", roles)
+			return
+		}
+	}
+	if err := database.UpdateUser(user.ID, user.Username, want); err != nil {
+		slog.Error("OIDC: could not update the user's role", "user", user.Username, "error", err)
+		return
+	}
+	slog.Info("OIDC: role updated from the identity provider", "user", user.Username, "from", user.Role, "to", want)
+	user.Role = want
+	if sessions != nil {
+		sessions.RevokeUser(user.ID)
+	}
+}
+
 // oidcRole is the role a newly created SSO account gets. Admin is never
 // implied by being first: only people named in OIDC_ADMIN_USERS (by username or
 // email) start as admins, everyone else gets OIDC_DEFAULT_ROLE.
-func oidcRole(cfg *config.Config, username, email string) string {
+func oidcRole(cfg *config.Config, username, email string, roles []string) string {
+	if cfg.HasOIDCRoles() {
+		return roleFromProvider(cfg, roles) // the provider owns admin rights; OIDC_ADMIN_USERS is not consulted
+	}
 	for _, a := range cfg.OIDCAdminUsers {
 		if strings.EqualFold(a, username) || (email != "" && strings.EqualFold(a, email)) {
 			return "admin"
@@ -238,7 +347,7 @@ func oidcRole(cfg *config.Config, username, email string) string {
 //   - a username that already belongs to a local account is refused, unless
 //     OIDC_LINK_EXISTING_USERS is on and that account is not tied to another
 //     provider account yet.
-func resolveOIDCIdentity(cfg *config.Config, database *db.DB, sub, username, email string) (*models.User, error) {
+func resolveOIDCIdentity(cfg *config.Config, database *db.DB, sub, username, email string, roles []string) (*models.User, error) {
 	if cfg == nil || !cfg.HasOIDC() {
 		return nil, nil
 	}
@@ -272,7 +381,7 @@ func resolveOIDCIdentity(cfg *config.Config, database *db.DB, sub, username, ema
 	if err != nil {
 		return nil, err
 	}
-	role := oidcRole(cfg, username, email)
+	role := oidcRole(cfg, username, email, roles)
 	id, err := database.CreateUser(username, passHash, role)
 	if err != nil {
 		return nil, fmt.Errorf("create user: %w", err)

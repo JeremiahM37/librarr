@@ -211,6 +211,27 @@ func (s *SessionStore) Valid(token string) bool {
 	return ok
 }
 
+// RevokeUser ends every session a user has, in memory and on disk. Used when
+// their role changes: a session carries the role it was created with.
+func (s *SessionStore) RevokeUser(userID int64) {
+	s.mu.Lock()
+	var keys []string
+	for key, d := range s.sessions {
+		if d.UserID == userID {
+			keys = append(keys, key)
+			delete(s.sessions, key)
+		}
+	}
+	s.mu.Unlock()
+	if s.persist != nil {
+		for _, key := range keys {
+			if err := s.persist.DeleteSession(key); err != nil {
+				slog.Warn("delete persisted session failed", "error", err)
+			}
+		}
+	}
+}
+
 // Delete removes a session.
 func (s *SessionStore) Delete(token string) {
 	key := hashToken(token)

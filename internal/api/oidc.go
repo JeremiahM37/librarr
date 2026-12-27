@@ -282,6 +282,14 @@ func (h *OIDCHandler) HandleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Roles come from the same token: which claim carries them depends on the provider.
+	var rawClaims map[string]interface{}
+	_ = idToken.Claims(&rawClaims)
+	roles := rolesFromClaims(rawClaims, h.cfg.OIDCRoleClaim)
+	if h.cfg.HasOIDCRoles() {
+		slog.Info("OIDC roles", "sub", claims.Sub, "roles", roles)
+	}
+
 	// Determine username from claims (prefer preferred_username, then email, then sub).
 	username := claims.PreferredUsername
 	if username == "" {
@@ -310,7 +318,7 @@ func (h *OIDCHandler) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	slog.Info("OIDC login", "username", username, "email", claims.Email, "sub", claims.Sub)
 
 	// Find or create user.
-	user, err := resolveOIDCIdentity(h.cfg, h.db, claims.Sub, username, claims.Email)
+	user, err := resolveOIDCIdentity(h.cfg, h.db, claims.Sub, username, claims.Email, roles)
 	if err != nil {
 		slog.Error("failed to resolve OIDC user", "username", username, "error", err)
 		fail(err.Error(), http.StatusForbidden)
@@ -320,6 +328,8 @@ func (h *OIDCHandler) HandleCallback(w http.ResponseWriter, r *http.Request) {
 		fail("Failed to resolve OIDC user", http.StatusInternalServerError)
 		return
 	}
+
+	syncOIDCRole(h.cfg, h.db, h.sessions, user, roles)
 
 	// Create session.
 	h.db.UpdateLastLogin(user.ID)

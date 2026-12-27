@@ -281,3 +281,33 @@ func TestSettingsHidesLocalAccountSectionsUnderSSO(t *testing.T) {
 		t.Error("loadUsers and loadInviteCodes must be inside the `if (!sso)` block")
 	}
 }
+
+// Settings holds server configuration, so only admins see it. Both Settings
+// buttons start hidden and are revealed by applyRoleVisibility; switching to the
+// tab by any other route is refused for anyone whose role is known and not admin.
+func TestSettingsIsAdminOnlyInTheUI(t *testing.T) {
+	js, html := appJS(t), string(IndexHTML)
+	buttons := regexp.MustCompile(`<button[^>]*data-arg="settings"[^>]*>`).FindAllString(html, -1)
+	if len(buttons) != 2 {
+		t.Fatalf("expected the mobile and the desktop Settings buttons, found %d", len(buttons))
+	}
+	for _, b := range buttons {
+		if !regexp.MustCompile(`data-admin-only`).MatchString(b) || !regexp.MustCompile(`class="hidden `).MatchString(b) {
+			t.Errorf("a Settings button is visible to everyone or not marked admin-only: %s", b)
+		}
+	}
+	for _, want := range []string{
+		`function isAdminOrOpen()`,
+		`function applyRoleVisibility()`,
+		`querySelectorAll('[data-admin-only]')`,
+		`if (tab === 'settings' && !isAdminOrOpen()) tab = 'search';`,
+	} {
+		if !regexp.MustCompile(regexp.QuoteMeta(want)).MatchString(js) {
+			t.Errorf("app.js no longer contains %q", want)
+		}
+	}
+	// the buttons are revealed once the role is known: after the user header is set, and when there are no accounts
+	if n := len(regexp.MustCompile(`applyRoleVisibility\(\);`).FindAllString(js, -1)); n < 3 {
+		t.Errorf("applyRoleVisibility is called %d times; it must run for a signed-in user, a signed-out header, and an instance without accounts", n)
+	}
+}

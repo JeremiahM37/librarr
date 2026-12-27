@@ -7,6 +7,7 @@ All notable changes to this fork are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- `OIDC_ADMIN_ROLE` / `OIDC_ROLE_CLAIM`: admin rights follow a role in the identity provider (for Warden, a role you create and assign there), re-checked at every sign-in; demotion ends the person's open sessions and the last admin is never demoted. Settings is now visible only to admins.
 - Drag-and-drop book upload (or **Add books**) on the Library tab: books are stored on the server, added to the library, listed in the OPDS feed and can be downloaded back from the library to the device in use (`GET /api/library/{id}/file`). Uploads read title and author from the book, keep one copy of a repeat, and are filed even when `FILE_ORG_ENABLED` is off.
 - `OIDC_EMBED_LOGIN`: show the identity provider's sign-in page (built for Warden) in an iframe on `/login`. CSP `frame-src` is opened for the issuer origin on `/login` only; the OIDC callback of an embedded login answers with a frameable-by-self page that moves the top window on, and errors return to `/login?sso_error=1`.
 

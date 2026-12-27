@@ -258,6 +258,8 @@ behind TLS.
 | `OIDC_DEFAULT_ROLE` | `user` | Default role for OIDC-created users |
 | `OIDC_PROXY_HEADERS_ENABLED` | `false` | Trust Authentik identity headers from a reverse proxy |
 | `OIDC_ADMIN_USERS` | | Usernames/emails (comma-separated) that become admins when their SSO account is created. Signing in first does **not** make anyone admin |
+| `OIDC_ADMIN_ROLE` | | A role name in your identity provider (for Warden: a role such as `librarr_admin`). When set, Librarr admin rights **follow the provider**: anyone whose ID token carries this role is an admin, everyone else is a user, re-checked at every sign-in (a demoted person's open sessions end). `OIDC_ADMIN_USERS` is then ignored. The only remaining admin is never demoted, so a provider misconfiguration cannot lock you out. Only admins see Settings. |
+| `OIDC_ROLE_CLAIM` | | Extra ID-token claim to read roles from, if your provider uses a custom one (a list, an object keyed by role, or a string). `roles`, `permissions` and Zitadel's project-role claims are always read. |
 | `OIDC_LINK_EXISTING_USERS` | `false` | Allow a first SSO login to adopt an existing local account with the same name. Refused by default so a provider account can't take over someone else's account |
 | `OIDC_EMBED_LOGIN` | `false` | Show the provider's sign-in page in an iframe on `/login` instead of a button |
 
@@ -290,6 +292,8 @@ username or email is listed in `OIDC_ADMIN_USERS`) and links it to that provider
 account; later sign-ins follow the link even if the username or email changes. A
 username that already belongs to a local account is refused, so nobody can adopt an
 admin's account by choosing the same name.
+
+**Roles managed in the provider.** With `OIDC_ADMIN_ROLE` set, create that role in the provider (in Warden: *Roles*), give it to the people who should administer Librarr, and Librarr does the rest. Watch the log line `OIDC roles` on a sign-in to see exactly which roles arrive.
 
 *Upgrading an install that already used SSO:* accounts created earlier have no link
 yet. Set `OIDC_LINK_EXISTING_USERS=true`, sign in once with each such account, then

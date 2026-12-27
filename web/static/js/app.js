@@ -281,12 +281,14 @@ function updateUserHeader(username, role) {
     document.getElementById('logout-btn').classList.add('flex');
     state.currentUser = username;
     state.currentRole = role;
+    applyRoleVisibility();
   } else {
     document.getElementById('header-user').classList.add('hidden');
     document.getElementById('logout-btn').classList.add('hidden');
     document.getElementById('logout-btn').classList.remove('flex');
     state.currentUser = null;
     state.currentRole = null;
+    applyRoleVisibility();
   }
 }
 
@@ -316,7 +318,21 @@ function closeMobileNav() {
 
 // TAB NAVIGATION
 // ============================================================
+// Settings holds server configuration: only admins see it. A signed-in person whose role is
+// known and is not admin gets neither the buttons nor the tab. An instance with no accounts has
+// no role to check, and keeps them.
+function isAdminOrOpen() {
+  return !state.currentRole || state.currentRole === 'admin';
+}
+
+function applyRoleVisibility() {
+  const show = isAdminOrOpen();
+  document.querySelectorAll('[data-admin-only]').forEach(el => el.classList.toggle('hidden', !show));
+  if (!show && state.currentTab === 'settings') switchTab('search');
+}
+
 function switchTab(tab) {
+  if (tab === 'settings' && !isAdminOrOpen()) tab = 'search';
   closeMobileNav();
   state.currentTab = tab;
 
@@ -3101,6 +3117,8 @@ async function init() {
     // Update user header.
     if (cfg.current_user) {
       updateUserHeader(cfg.current_user, cfg.current_role);
+    } else {
+      applyRoleVisibility();   // no accounts: nothing to restrict, so show the admin-only parts
     }
 
     // Auth OK

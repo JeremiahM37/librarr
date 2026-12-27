@@ -71,10 +71,11 @@ func newIDP(t *testing.T) *idp {
 }
 
 type flowEnv struct {
-	idp *idp
-	db  *db.DB
-	h   *OIDCHandler
-	cfg *config.Config
+	idp      *idp
+	db       *db.DB
+	h        *OIDCHandler
+	cfg      *config.Config
+	sessions *SessionStore
 }
 
 func newFlowEnv(t *testing.T, mutate func(*config.Config)) *flowEnv {
@@ -93,11 +94,12 @@ func newFlowEnv(t *testing.T, mutate func(*config.Config)) *flowEnv {
 	if mutate != nil {
 		mutate(cfg)
 	}
-	h := NewOIDCHandler(cfg, database, NewSessionStore())
+	sessions := NewSessionStore()
+	h := NewOIDCHandler(cfg, database, sessions)
 	if h == nil {
 		t.Fatal("OIDC handler did not initialise")
 	}
-	return &flowEnv{idp: p, db: database, h: h, cfg: cfg}
+	return &flowEnv{idp: p, db: database, h: h, cfg: cfg, sessions: sessions}
 }
 
 // login runs login then callback and returns the callback response.

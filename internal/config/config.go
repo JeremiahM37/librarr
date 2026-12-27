@@ -189,6 +189,8 @@ type Config struct {
 	OIDCRequireEmailVerified bool
 	OIDCProxyHeaders         bool
 	OIDCEmbedLogin           bool
+	OIDCAdminRole            string   // role (from the identity provider) that makes someone a Librarr admin; empty = roles are not read
+	OIDCRoleClaim            string   // extra ID-token claim to read roles from, besides roles, permissions and Zitadel's project roles
 	OIDCAdminUsers           []string // usernames/emails that get the admin role when their account is created
 	OIDCLinkExistingUsers    bool     // let a first SSO login adopt an existing local account of the same name
 
@@ -434,6 +436,8 @@ func buildFromEnv() *Config {
 		OIDCRequireEmailVerified: getEnvBool("OIDC_REQUIRE_EMAIL_VERIFIED", true),
 		OIDCProxyHeaders:         getEnvBool("OIDC_PROXY_HEADERS_ENABLED", false),
 		OIDCEmbedLogin:           getEnvBool("OIDC_EMBED_LOGIN", false),
+		OIDCAdminRole:            strings.TrimSpace(getEnv("OIDC_ADMIN_ROLE", "")),
+		OIDCRoleClaim:            strings.TrimSpace(getEnv("OIDC_ROLE_CLAIM", "")),
 		OIDCAdminUsers:           splitList(getEnv("OIDC_ADMIN_USERS", "")),
 		OIDCLinkExistingUsers:    getEnvBool("OIDC_LINK_EXISTING_USERS", false),
 
@@ -477,6 +481,10 @@ func (c *Config) HasOIDC() bool {
 
 // HasOIDCEmbed returns true when the identity provider's sign-in page should
 // be shown inside an iframe on Librarr's own /login page.
+// HasOIDCRoles reports whether Librarr takes admin rights from the identity
+// provider's roles instead of its own settings.
+func (c *Config) HasOIDCRoles() bool { return c.HasOIDC() && c.OIDCAdminRole != "" }
+
 func (c *Config) HasOIDCEmbed() bool {
 	return c.HasOIDC() && c.OIDCEmbedLogin
 }
