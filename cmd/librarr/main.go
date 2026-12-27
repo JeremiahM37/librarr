@@ -16,6 +16,7 @@ import (
 	"github.com/JeremiahM37/librarr/internal/config"
 	"github.com/JeremiahM37/librarr/internal/db"
 	"github.com/JeremiahM37/librarr/internal/download"
+	"github.com/JeremiahM37/librarr/internal/logging"
 	"github.com/JeremiahM37/librarr/internal/netutil"
 	"github.com/JeremiahM37/librarr/internal/organize"
 	"github.com/JeremiahM37/librarr/internal/search"
@@ -24,9 +25,8 @@ import (
 
 func main() {
 	// Structured logging.
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
-	})))
+	// LOG_LEVEL (debug|info|warn|error) and LOG_FORMAT (text|json).
+	slog.SetDefault(logging.New(os.Stderr, os.Getenv("LOG_LEVEL"), os.Getenv("LOG_FORMAT")))
 
 	slog.Info("starting Librarr", "version", version.Version)
 
@@ -40,6 +40,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer database.Close()
+	warnIfOpen(cfg, database)
 
 	// Initialize health tracker.
 	health := search.NewHealthTracker(cfg.CircuitBreakerThreshold, cfg.CircuitBreakerTimeout)
@@ -101,6 +102,10 @@ func main() {
 	}
 	directDL := download.NewDirectDownloader(cfg, &http.Client{
 		Timeout: 5 * time.Minute,
+		// Refuse restricted addresses at connect time too, so a hostname that
+		// re-resolves to an internal IP after validation (DNS rebinding) is
+		// still blocked.
+		Transport: netutil.NewGuardedTransport(),
 		// Re-run the SSRF guard on every redirect hop: a public URL can 30x to
 		// an internal address, which the initial check would never see.
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -145,8 +150,11 @@ func main() {
 	go server.StartScheduler(ctx)
 
 	httpServer := &http.Server{
-		Addr:         fmt.Sprintf(":%d", cfg.Port),
-		Handler:      server.Handler(),
+		Addr:              fmt.Sprintf(":%d", cfg.Port),
+		Handler:           server.Handler(),
+		ReadHeaderTimeout: 10 * time.Second, // Slowloris guard
+		// Defaults for ordinary JSON calls. Large uploads, backups and book
+		// downloads extend their own deadlines (extendTransferDeadlines).
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 60 * time.Second,
 		IdleTimeout:  120 * time.Second,
@@ -192,4 +200,18 @@ func logImportPolicy(cfg *config.Config) {
 		slog.Warn("IMPORT_MODE has no effect while FILE_ORG_ENABLED=false: librarr indexes files where they already are",
 			"mode", mode)
 	}
+}
+
+// warnIfOpen tells the operator, loudly, when the instance has no
+// authentication so they don't discover it from someone else.
+func warnIfOpen(cfg *config.Config, database *db.DB) {
+	if cfg.HasAuth() || cfg.HasAPIKey() {
+		return
+	}
+	if n, err := database.CountUsers(); err == nil && n > 0 {
+		return
+	}
+	slog.Warn("no authentication configured: the first account created becomes admin",
+		"open_access", cfg.OpenAccess,
+		"hint", "create the admin account now, or set AUTH_USERNAME/AUTH_PASSWORD or API_KEY; do not expose this instance to the internet until you do")
 }

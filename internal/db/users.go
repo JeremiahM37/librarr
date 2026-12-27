@@ -96,6 +96,7 @@ func (d *DB) DeleteUser(id int64) error {
 	if err != nil {
 		return err
 	}
+	_, _ = d.db.Exec("DELETE FROM oidc_identities WHERE user_id = ?", id)
 	n, _ := result.RowsAffected()
 	if n == 0 {
 		return fmt.Errorf("user not found")
@@ -213,4 +214,35 @@ func scanUserFromRows(rows *sql.Rows) (*models.User, error) {
 		u.TOTPSecret = totpSecret.String
 	}
 	return &u, nil
+}
+
+// --- SSO identities ---
+
+// GetUserByOIDCIdentity returns the user linked to a provider account
+// (issuer + subject), or sql.ErrNoRows when there is none.
+func (d *DB) GetUserByOIDCIdentity(issuer, sub string) (*models.User, error) {
+	row := d.db.QueryRow(
+		`SELECT u.id, u.username, u.password_hash, u.role, u.totp_secret, u.totp_enabled, u.created_at, u.last_login
+		 FROM users u JOIN oidc_identities i ON i.user_id = u.id WHERE i.issuer = ? AND i.sub = ?`, issuer, sub,
+	)
+	return scanUser(row)
+}
+
+// HasOIDCIdentity reports whether a user is already linked to any provider account.
+func (d *DB) HasOIDCIdentity(userID int64) (bool, error) {
+	var n int
+	err := d.db.QueryRow(`SELECT COUNT(*) FROM oidc_identities WHERE user_id = ?`, userID).Scan(&n)
+	return n > 0, err
+}
+
+// LinkOIDCIdentity ties a provider account to a user. A provider account can
+// belong to one user only.
+func (d *DB) LinkOIDCIdentity(issuer, sub string, userID int64) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.db.Exec(
+		`INSERT INTO oidc_identities (issuer, sub, user_id, created_at) VALUES (?, ?, ?, ?)`,
+		issuer, sub, userID, float64(time.Now().Unix()),
+	)
+	return err
 }

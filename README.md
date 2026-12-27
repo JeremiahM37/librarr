@@ -1,8 +1,8 @@
 # Librarr
 
-[![Build & Test](https://github.com/JeremiahM37/librarr/actions/workflows/test.yml/badge.svg)](https://github.com/JeremiahM37/librarr/actions/workflows/test.yml)
-[![Release](https://img.shields.io/github/v/release/JeremiahM37/librarr)](https://github.com/JeremiahM37/librarr/releases)
-[![Go Report Card](https://goreportcard.com/badge/github.com/JeremiahM37/librarr)](https://goreportcard.com/report/github.com/JeremiahM37/librarr)
+[![Build & Test](https://github.com/jcraney143/librarr/actions/workflows/test.yml/badge.svg)](https://github.com/jcraney143/librarr/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/jcraney143/librarr)](https://github.com/jcraney143/librarr/releases)
+[![Go Report Card](https://goreportcard.com/badge/github.com/jcraney143/librarr)](https://goreportcard.com/report/github.com/jcraney143/librarr)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 **The missing *arr for books.** Self-hosted book, audiobook, and manga search and download manager -- like Sonarr/Radarr but for your reading library.
@@ -131,7 +131,7 @@ To add or remove a specific indexer endpoint, edit the registry -- no code chang
 ```yaml
 services:
   librarr:
-    image: ghcr.io/jeremiahm37/librarr:latest
+    image: ghcr.io/jcraney143/librarr:latest
     ports:
       - "5050:5050"
     volumes:
@@ -155,11 +155,48 @@ services:
 docker compose up -d
 ```
 
+### Production deployment
+
+[`docker-compose.prod.yml`](docker-compose.prod.yml) is a hardened template: a pinned image
+tag, named volumes, a read-only root filesystem, dropped capabilities, resource limits and
+a healthcheck. Checklist before exposing Librarr beyond your LAN:
+
+1. **Authentication.** Create the admin account (or set `AUTH_USERNAME`/`AUTH_PASSWORD` or
+   `API_KEY`) before anything else. With no authentication configured, Librarr only treats
+   loopback/private-network clients as admin (`LIBRARR_OPEN_ACCESS=lan`, the default), and
+   refuses to create the first account for anyone else. Set `LIBRARR_OPEN_ACCESS=never` to
+   require configured auth outright.
+2. **TLS reverse proxy.** Terminate HTTPS in front (Caddy, nginx, Traefik) and list the proxy's
+   address in `LIBRARR_TRUSTED_PROXIES`. That makes rate limiting per real client, marks session
+   cookies `Secure`, and turns on the `Strict-Transport-Security` header. Without it every client
+   shares the proxy's rate-limit bucket.
+3. **Pin the image** to a version tag (`ghcr.io/jcraney143/librarr:1.2.1`) or digest rather than
+   `latest`, and update deliberately.
+4. **Back up `/data`.** See [Backups](#backups).
+5. **Monitoring.** `/readyz` is the readiness probe (checks the database); `/metrics` needs the
+   API key (`X-Api-Key`). Set `LOG_FORMAT=json` for log aggregators.
+
+Image tags: `latest`/`edge` track `main`, `<git sha>` is immutable, and `X.Y.Z` marks a release.
+Images are scanned for vulnerabilities before publishing and ship with provenance and an SBOM.
+
+### Backups
+
+A database snapshot plus `settings.json` is written to `<data dir>/backups/` every
+`BACKUP_INTERVAL_HOURS` (default 24, plus one shortly after start-up if the newest is older than that),
+keeping the newest `BACKUP_KEEP` (default 7). Snapshots are taken with SQLite `VACUUM INTO`, so they
+are consistent while Librarr is running. Archives are mode `0600` because `settings.json` holds
+credentials. You can also create or download one on demand from the API or Settings UI.
+**Copy the backups directory off the host** (a backup on the same disk is not a backup).
+
+To restore, upload the archive via `POST /api/restore` (or Settings UI) and restart Librarr. On start-up the
+restored database is integrity-checked and swapped in; the previous one is kept beside it as
+`librarr.db.pre-restore-<timestamp>`. A file that fails the check is left as `librarr.db.restore.rejected`.
+
 ### Binary
 
 ```bash
 # Download from releases
-curl -LO https://github.com/JeremiahM37/librarr/releases/latest/download/librarr_linux_amd64.tar.gz
+curl -LO https://github.com/jcraney143/librarr/releases/latest/download/librarr_linux_amd64.tar.gz
 tar xzf librarr_linux_amd64.tar.gz
 
 # Configure
@@ -191,6 +228,13 @@ behind TLS.
 | `LIBRARR_PORT` | `5050` | HTTP listen port |
 | `LIBRARR_DB_PATH` | `/data/librarr.db` | SQLite database path |
 | `SETTINGS_FILE` | `/data/settings.json` | Persistent settings file |
+| `LIBRARR_TRUSTED_PROXIES` | _(empty)_ | Comma-separated CIDRs/IPs of reverse proxies whose `X-Forwarded-*` headers are trusted. Behind a proxy, set this or every client shares the proxy's rate-limit bucket |
+| `LIBRARR_OPEN_ACCESS` | `lan` | What an instance with **no authentication** allows: `lan` (admin only for loopback/private-network clients), `always` (everyone is admin), `never` (nobody until auth is configured) |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `LOG_FORMAT` | `text` | `text` or `json` |
+| `BACKUP_ENABLED` | `true` | Scheduled database backups |
+| `BACKUP_INTERVAL_HOURS` | `24` | Hours between scheduled backups |
+| `BACKUP_KEEP` | `7` | Backups to retain |
 
 ### Authentication
 
@@ -213,6 +257,51 @@ behind TLS.
 | `OIDC_AUTO_CREATE_USERS` | `true` | Auto-create users on first OIDC login |
 | `OIDC_DEFAULT_ROLE` | `user` | Default role for OIDC-created users |
 | `OIDC_PROXY_HEADERS_ENABLED` | `false` | Trust Authentik identity headers from a reverse proxy |
+| `OIDC_ADMIN_USERS` | | Usernames/emails (comma-separated) that become admins when their SSO account is created. Signing in first does **not** make anyone admin |
+| `OIDC_LINK_EXISTING_USERS` | `false` | Allow a first SSO login to adopt an existing local account with the same name. Refused by default so a provider account can't take over someone else's account |
+| `OIDC_EMBED_LOGIN` | `false` | Show the provider's sign-in page in an iframe on `/login` instead of a button |
+
+#### Embedding the provider's sign-in page (Warden)
+
+With `OIDC_EMBED_LOGIN=true`, `/login` shows the identity provider's own sign-in
+page in an iframe instead of a "Login with SSO" button. The local sign-in form
+is not offered while it is on, so keep the provider reachable; set it back to
+`false` to restore the local form.
+
+The provider must allow Librarr to frame it. For Warden, set `login_embed_origins` on
+the Librarr application to Librarr's exact origin (no path, no wildcard; `http` only for `localhost`):
+
+```bash
+curl -X PATCH "$WARDEN_URL/api/v2/clients/$CLIENT_ID" \
+  -H "Authorization: Bearer $MGMT_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"client_metadata":{"login_embed_origins":"https://librarr.example.com"}}'
+```
+
+Warden then sends `frame-ancestors` for that application's sign-in pages and
+switches their cookies to `SameSite=None; Partitioned`, which needs HTTPS (or
+`localhost`). Librarr's side is automatic: its CSP gains `frame-src` for the
+issuer origin on `/login` only, and the callback, which lands inside the frame,
+hands the window back to the app. Single sign-on inside the frame is separate
+from the one in a top-level tab, because browsers partition third-party cookies.
+
+**Accounts are tied to the provider's stable account ID (`sub`), not the username.**
+The first sign-in creates a Librarr user (role `OIDC_DEFAULT_ROLE`, or `admin` if the
+username or email is listed in `OIDC_ADMIN_USERS`) and links it to that provider
+account; later sign-ins follow the link even if the username or email changes. A
+username that already belongs to a local account is refused, so nobody can adopt an
+admin's account by choosing the same name.
+
+*Upgrading an install that already used SSO:* accounts created earlier have no link
+yet. Set `OIDC_LINK_EXISTING_USERS=true`, sign in once with each such account, then
+turn it off again. Bootstrapping a fresh install: create the first admin with the
+local setup screen, or list yourself in `OIDC_ADMIN_USERS` before the first SSO login.
+
+**Production note for embedded sign-in:** host the provider and Librarr under one
+parent domain (for example `auth.example.com` and `librarr.example.com`). Across
+different sites, Safari blocks the provider's cookies inside the frame and Firefox
+partitions them, so the form loads but signing in fails. Librarr logs a warning at
+startup when `OIDC_REDIRECT_URI` and the issuer are on different sites. Use HTTPS
+origins everywhere; set `OIDC_REDIRECT_URI` explicitly.
 
 When `OIDC_PROXY_HEADERS_ENABLED=true` and Librarr sits behind a trusted reverse
 proxy that injects Authentik headers like `X-Authentik-Username`, it will treat
@@ -415,7 +504,7 @@ Legacy per-source env vars (e.g. `PROWLARR_URL` and other per-driver overrides) 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `RATE_LIMIT_ENABLED` | `true` | Per-source rate limiting |
-| `METRICS_ENABLED` | `true` | Prometheus metrics endpoint |
+| `METRICS_ENABLED` | `true` | Prometheus metrics endpoint (requires auth when auth is configured: send `X-Api-Key`) |
 | `WEBNOVEL_ENABLED` | `true` | Web novel search (requires lncrawl container) |
 | `WISHLIST_CLEANUP_ENABLED` | `false` | Periodically remove wishlist items already found in the library |
 | `WISHLIST_CLEANUP_INTERVAL_HOURS` | `12` | Hours between wishlist cleanup scans |
@@ -665,7 +754,7 @@ different format); that is what the UI's **Download anyway** button sends.
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/health` | Health check |
-| GET | `/metrics` | Prometheus metrics |
+| GET | `/metrics` | Prometheus metrics (auth required) |
 
 ## Torznab / Newznab API
 
@@ -693,7 +782,10 @@ Librarr serves an OPDS 1.2 catalog at `/opds` for e-reader apps (KOReader, Moon+
 | `/opds/download/{id}` | Download a book file |
 | `/opds/opensearch.xml` | OpenSearch descriptor |
 
-**Setup:** Add `http://your-librarr-host:5050/opds` as an OPDS catalog in your e-reader. If auth is enabled, enter your Librarr username and password.
+**Setup:** Add `http://your-librarr-host:5050/opds` as an OPDS catalog in your e-reader. If auth is enabled, the client authenticates with HTTP Basic:
+enter your Librarr username and password (accounts with 2FA enabled can't use Basic; use any username with the API key as the password).
+Clients that authenticate this way keep clean links. For clients that can't send credentials, append `?apikey=<API_KEY>` to the catalog URL;
+Librarr then stamps the key onto the links it emits, so prefer Basic and serve OPDS over HTTPS, because URLs end up in logs.
 
 ## Using Librarr with Claude / MCP
 

@@ -2,11 +2,32 @@ package api
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/JeremiahM37/librarr/internal/db"
 )
+
+// sessionPersister is the slice of *db.DB the session store needs to survive
+// restarts. A nil persister keeps sessions in memory only.
+type sessionPersister interface {
+	SaveSession(db.StoredSession) error
+	DeleteSession(tokenHash string) error
+	PurgeExpiredSessions() error
+	LoadSessions() ([]db.StoredSession, error)
+}
+
+// hashToken returns the key a session token is stored under, in memory and
+// on disk. Only the hash is persisted, so a leaked database file does not
+// contain usable cookies.
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
 
 // contextKey is an unexported type for context keys in this package.
 type contextKey string
@@ -15,6 +36,9 @@ const (
 	ctxUserID   contextKey = "userID"
 	ctxUserRole contextKey = "userRole"
 	ctxUsername contextKey = "username"
+	// ctxAuthMethod records how a request authenticated when it matters
+	// downstream (currently "basic", so OPDS omits the API key from links).
+	ctxAuthMethod contextKey = "authMethod"
 )
 
 // SessionData holds session metadata.
@@ -34,15 +58,39 @@ type PendingTOTP struct {
 // SessionStore manages session-based authentication with user tracking.
 type SessionStore struct {
 	mu          sync.RWMutex
-	sessions    map[string]*SessionData
+	sessions    map[string]*SessionData // keyed by hashToken(token)
 	pendingTOTP map[string]*PendingTOTP
+	persist     sessionPersister
 }
 
-// NewSessionStore creates a new session store.
+// NewSessionStore creates an in-memory session store.
 func NewSessionStore() *SessionStore {
+	return NewPersistentSessionStore(nil)
+}
+
+// NewPersistentSessionStore creates a session store backed by p, reloading
+// unexpired sessions so logins survive a restart. Pending 2FA tokens stay in
+// memory: they live five minutes and are single-use.
+func NewPersistentSessionStore(p sessionPersister) *SessionStore {
 	s := &SessionStore{
 		sessions:    make(map[string]*SessionData),
 		pendingTOTP: make(map[string]*PendingTOTP),
+		persist:     p,
+	}
+	if p != nil {
+		if err := p.PurgeExpiredSessions(); err != nil {
+			slog.Warn("purge expired sessions failed", "error", err)
+		}
+		stored, err := p.LoadSessions()
+		if err != nil {
+			slog.Warn("load sessions failed; users will need to log in again", "error", err)
+		}
+		for _, st := range stored {
+			s.sessions[st.TokenHash] = &SessionData{UserID: st.UserID, Username: st.Username, Role: st.Role, Expiry: st.Expiry}
+		}
+		if len(stored) > 0 {
+			slog.Info("restored sessions", "count", len(stored))
+		}
 	}
 
 	// Periodically clean up expired sessions and pending TOTP tokens.
@@ -51,9 +99,9 @@ func NewSessionStore() *SessionStore {
 		for range ticker.C {
 			now := time.Now()
 			s.mu.Lock()
-			for token, data := range s.sessions {
+			for key, data := range s.sessions {
 				if now.After(data.Expiry) {
-					delete(s.sessions, token)
+					delete(s.sessions, key)
 				}
 			}
 			for token, pending := range s.pendingTOTP {
@@ -62,6 +110,11 @@ func NewSessionStore() *SessionStore {
 				}
 			}
 			s.mu.Unlock()
+			if s.persist != nil {
+				if err := s.persist.PurgeExpiredSessions(); err != nil {
+					slog.Warn("purge expired sessions failed", "error", err)
+				}
+			}
 		}
 	}()
 
@@ -78,14 +131,23 @@ func (s *SessionStore) Create(userID int64, username, role string) (string, erro
 	}
 	token := hex.EncodeToString(b)
 
-	s.mu.Lock()
-	s.sessions[token] = &SessionData{
+	data := &SessionData{
 		UserID:   userID,
 		Username: username,
 		Role:     role,
 		Expiry:   time.Now().Add(24 * time.Hour),
 	}
+	key := hashToken(token)
+	s.mu.Lock()
+	s.sessions[key] = data
 	s.mu.Unlock()
+
+	if s.persist != nil {
+		if err := s.persist.SaveSession(db.StoredSession{TokenHash: key, UserID: userID, Username: username, Role: role, Expiry: data.Expiry}); err != nil {
+			// The session still works until restart; don't fail the login.
+			slog.Warn("persist session failed", "error", err)
+		}
+	}
 
 	return token, nil
 }
@@ -128,17 +190,16 @@ func (s *SessionStore) ValidatePendingTOTP(token string) (int64, bool) {
 
 // Get retrieves session data if the token is valid.
 func (s *SessionStore) Get(token string) (*SessionData, bool) {
+	key := hashToken(token)
 	s.mu.RLock()
-	data, ok := s.sessions[token]
+	data, ok := s.sessions[key]
 	s.mu.RUnlock()
 
 	if !ok {
 		return nil, false
 	}
 	if time.Now().After(data.Expiry) {
-		s.mu.Lock()
-		delete(s.sessions, token)
-		s.mu.Unlock()
+		s.Delete(token)
 		return nil, false
 	}
 	return data, true
@@ -152,7 +213,13 @@ func (s *SessionStore) Valid(token string) bool {
 
 // Delete removes a session.
 func (s *SessionStore) Delete(token string) {
+	key := hashToken(token)
 	s.mu.Lock()
-	delete(s.sessions, token)
+	delete(s.sessions, key)
 	s.mu.Unlock()
+	if s.persist != nil {
+		if err := s.persist.DeleteSession(key); err != nil {
+			slog.Warn("delete persisted session failed", "error", err)
+		}
+	}
 }

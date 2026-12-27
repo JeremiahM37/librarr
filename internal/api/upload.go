@@ -28,6 +28,7 @@ var allowedUploadExts = map[string]string{
 const maxUploadSize = 500 << 20
 
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
+	extendTransferDeadlines(w)
 	// Enforce size limit.
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)
 

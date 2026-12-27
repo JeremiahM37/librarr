@@ -23,6 +23,22 @@ type Config struct {
 	// headers (X-Forwarded-Proto) may be trusted. Empty = trust none.
 	TrustedProxies []string
 
+	// OpenAccess controls what happens when no authentication is configured
+	// (no users, no AUTH_USERNAME/AUTH_PASSWORD, no API_KEY):
+	//   "lan"    (default) callers on loopback/private networks get admin;
+	//            anything else, including requests relayed by an unconfigured
+	//            reverse proxy, is refused until an account is created
+	//   "always" every caller is an admin (legacy behaviour)
+	//   "never"  nobody is admin until authentication is configured
+	// The zero value behaves like "always" so hand-built Configs in tests keep
+	// working; Load always sets one of the three.
+	OpenAccess string
+
+	// Scheduled database backups.
+	BackupEnabled       bool
+	BackupIntervalHours int
+	BackupKeep          int
+
 	// qBittorrent
 	QBUrl               string
 	QBUser              string
@@ -172,6 +188,9 @@ type Config struct {
 	OIDCDefaultRole          string
 	OIDCRequireEmailVerified bool
 	OIDCProxyHeaders         bool
+	OIDCEmbedLogin           bool
+	OIDCAdminUsers           []string // usernames/emails that get the admin role when their account is created
+	OIDCLinkExistingUsers    bool     // let a first SSO login adopt an existing local account of the same name
 
 	// Deluge
 	DelugeURL      string
@@ -298,6 +317,11 @@ func buildFromEnv() *Config {
 		Port:           getEnvInt("LIBRARR_PORT", 5050),
 		DBPath:         dbPath,
 		TrustedProxies: splitCSV(getEnv("LIBRARR_TRUSTED_PROXIES", "")),
+		OpenAccess:     normalizeOpenAccess(getEnv("LIBRARR_OPEN_ACCESS", "lan")),
+
+		BackupEnabled:       getEnvBool("BACKUP_ENABLED", true),
+		BackupIntervalHours: getEnvInt("BACKUP_INTERVAL_HOURS", 24),
+		BackupKeep:          getEnvInt("BACKUP_KEEP", 7),
 
 		QBUrl:               getEnv("QB_URL", ""),
 		QBUser:              getEnv("QB_USER", "admin"),
@@ -409,6 +433,9 @@ func buildFromEnv() *Config {
 		OIDCDefaultRole:          getEnv("OIDC_DEFAULT_ROLE", "user"),
 		OIDCRequireEmailVerified: getEnvBool("OIDC_REQUIRE_EMAIL_VERIFIED", true),
 		OIDCProxyHeaders:         getEnvBool("OIDC_PROXY_HEADERS_ENABLED", false),
+		OIDCEmbedLogin:           getEnvBool("OIDC_EMBED_LOGIN", false),
+		OIDCAdminUsers:           splitList(getEnv("OIDC_ADMIN_USERS", "")),
+		OIDCLinkExistingUsers:    getEnvBool("OIDC_LINK_EXISTING_USERS", false),
 
 		DelugeURL:      getEnv("DELUGE_URL", ""),
 		DelugePassword: getEnv("DELUGE_PASSWORD", ""),
@@ -446,6 +473,12 @@ func buildFromEnv() *Config {
 // HasOIDC returns true if OIDC/SSO is configured.
 func (c *Config) HasOIDC() bool {
 	return c.OIDCEnabled && c.OIDCIssuer != "" && c.OIDCClientID != "" && c.OIDCClientSecret != ""
+}
+
+// HasOIDCEmbed returns true when the identity provider's sign-in page should
+// be shown inside an iframe on Librarr's own /login page.
+func (c *Config) HasOIDCEmbed() bool {
+	return c.HasOIDC() && c.OIDCEmbedLogin
 }
 
 // HasOIDCProxyHeaders returns true when reverse-proxy SSO headers should be trusted.
@@ -751,4 +784,28 @@ func getEnvBool(key string, fallback bool) bool {
 		return false
 	}
 	return fallback
+}
+
+// normalizeOpenAccess maps LIBRARR_OPEN_ACCESS onto "lan", "always" or
+// "never". Anything unrecognised falls back to the safe default, "lan".
+func normalizeOpenAccess(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "always", "true", "1", "yes", "on":
+		return "always"
+	case "never", "false", "0", "no", "off":
+		return "never"
+	default:
+		return "lan"
+	}
+}
+
+// splitList splits a comma-separated env value into trimmed, non-empty items.
+func splitList(v string) []string {
+	var out []string
+	for _, part := range strings.Split(v, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }

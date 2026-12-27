@@ -209,19 +209,6 @@ def test_broken_cover_falls_back_to_placeholder(ui):
     assert ok, "broken cover did not swap to the gradient placeholder"
 
 
-# ── i18n toggle (re-renders DOM incl. converted anchor templates) ───────────
-
-def test_language_toggle_rerenders(ui):
-    page = ui["page"]
-    before = page.evaluate("() => document.body.innerText.slice(0, 300)")
-    page.click('[data-action="toggleLanguage"]')
-    page.wait_for_timeout(400)
-    after = page.evaluate("() => document.body.innerText.slice(0, 300)")
-    assert before != after, "language toggle changed nothing"
-    page.click('[data-action="toggleLanguage"]')  # restore EN for later tests
-    page.wait_for_timeout(300)
-
-
 # ── Edition metadata on result cards (issue #94) ────────────────────────────
 
 def test_language_badge_comes_from_real_source_metadata(searched):

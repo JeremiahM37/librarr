@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/JeremiahM37/librarr/internal/config"
 )
 
 const (
@@ -134,7 +136,7 @@ func (s *Server) handleOPDSRoot(w http.ResponseWriter, r *http.Request) {
 	totalBooks, _ := s.db.CountItems("ebook")
 	totalAudio, _ := s.db.CountItems("audiobook")
 	total := totalBooks + totalAudio
-	apiKey := s.cfg.APIKey
+	apiKey := opdsLinkKey(s.cfg, r)
 	base := opdsBaseURL(r)
 
 	body := opdsFeedOpen("", "Librarr", "navigation", "/opds/", apiKey, base, total, 1)
@@ -162,7 +164,7 @@ func (s *Server) handleOPDSBooks(w http.ResponseWriter, r *http.Request) {
 
 	items, _ := s.db.GetItems(mediaType, opdsPageSize, offset)
 	total, _ := s.db.CountItems(mediaType)
-	apiKey := s.cfg.APIKey
+	apiKey := opdsLinkKey(s.cfg, r)
 	base := opdsBaseURL(r)
 
 	selfHref := fmt.Sprintf("/opds/books?page=%d", page)
@@ -235,7 +237,7 @@ func (s *Server) handleOPDSSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	results, _ := s.searchMgr.Search(r.Context(), "main", query)
-	apiKey := s.cfg.APIKey
+	apiKey := opdsLinkKey(s.cfg, r)
 	base := opdsBaseURL(r)
 
 	body := opdsFeedOpen("search", fmt.Sprintf("Search: %s", query), "acquisition",
@@ -281,6 +283,7 @@ func (s *Server) handleOPDSSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleOPDSDownload(w http.ResponseWriter, r *http.Request) {
+	extendTransferDeadlines(w)
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
@@ -347,7 +350,7 @@ func (s *Server) handleOPDSDownload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleOPDSOpenSearch(w http.ResponseWriter, r *http.Request) {
-	template := opdsHref("/opds/search?q={searchTerms}", s.cfg.APIKey, opdsBaseURL(r))
+	template := opdsHref("/opds/search?q={searchTerms}", opdsLinkKey(s.cfg, r), opdsBaseURL(r))
 	xml := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
   <ShortName>Librarr</ShortName>
@@ -359,4 +362,14 @@ func (s *Server) handleOPDSOpenSearch(w http.ResponseWriter, r *http.Request) {
 </OpenSearchDescription>`, xmlEscape(template))
 	w.Header().Set("Content-Type", "application/opensearchdescription+xml; charset=utf-8")
 	w.Write([]byte(xml))
+}
+
+// opdsLinkKey is the API key to stamp onto OPDS links. Clients that
+// authenticated with HTTP Basic resend their credentials on every request, so
+// their links stay clean and the key never lands in URLs, logs or Referers.
+func opdsLinkKey(cfg *config.Config, r *http.Request) string {
+	if method, _ := r.Context().Value(ctxAuthMethod).(string); method == "basic" {
+		return ""
+	}
+	return cfg.APIKey
 }

@@ -14,3 +14,13 @@ package.json
 # e2e test artifacts
 .pytest_cache/
 __pycache__/
+
+# local backups / restore artifacts
+/backups/
+*.restore
+*.restore.rejected
+*.pre-restore-*
+
+# Local-dev overrides (Warden on the same machine)
+docker-compose.override.yml
+data/warden-ca/

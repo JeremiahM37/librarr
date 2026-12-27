@@ -196,7 +196,7 @@ Connection tests use `ValidateIntegrationURL`, which allows private IPs and loca
 - Sensitive settings masked on GET (`settings.go`)
 - Request body size limits (1MB JSON, 500MB multipart upload)
 - OPDS download path confinement with symlink resolution
-- SQLite WAL mode + busy timeout
+- SQLite WAL mode + busy timeout (note: the original DSN options were ignored by the driver; actually applied since the `_pragma` fix, see CHANGELOG)
 - CI: `go test -race`, govulncheck, staticcheck, fuzz tests, integration tests, CodeQL workflow
 
 ---
@@ -211,9 +211,17 @@ The review stack added the following beyond the initial security pass:
 | **Testing** | Download pipeline test, search/API fuzz tests, concurrent search stress test, integration test (`-tags=integration`), CI workflow updates |
 | **Auth** | Admin context granted when auth is fully disabled (settings save fix) |
 
-### Remaining follow-ups
+### Follow-ups since the original audit
 
-- Dedicated rate limit for `/api/login/totp`
-- Full webhook worker pool (semaphore cap is in place)
-- Dial-time IP validation to close DNS rebinding gap
-- OPDS Basic Auth for protected catalogs
+| Item | Status |
+|------|--------|
+| Dedicated rate limit for `/api/login/totp` (M5) | **Fixed** - TOTP and `/api/register` use the login bucket |
+| Rate-limit bypass via spoofed `X-Forwarded-For` / per-connection source port | **Fixed** - header honoured only from `LIBRARR_TRUSTED_PROXIES` |
+| `/metrics` unauthenticated | **Fixed** - requires auth when auth is configured |
+| Unauthenticated instance treated every caller as admin; first admin claimable remotely | **Fixed** - `LIBRARR_OPEN_ACCESS=lan` default |
+| Dial-time IP validation (L3, DNS rebinding) | **Fixed** for the direct downloader (guarded transport) |
+| OPDS Basic Auth (L1 / M1) | **Fixed** - Basic accepted on `/opds*`; API key optional in links |
+| Sessions lost on restart | **Fixed** - persisted (hashed) in SQLite |
+| Webhook worker pool (L4) | Open - semaphore cap is in place |
+| Deleted/demoted users keep a live session until it expires (24h) | Open |
+| Webhook and other outbound clients do not use the dial-time guard | Open - LAN webhooks are a supported homelab use |

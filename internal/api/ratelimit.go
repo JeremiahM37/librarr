@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -58,7 +59,9 @@ func (rl *RateLimiter) cleanup() {
 }
 
 func (rl *RateLimiter) ruleForPath(path string) string {
-	if path == "/api/login" {
+	// Credential-guessing surfaces share the tight login bucket: the password
+	// step, the TOTP second factor, and invite-code registration.
+	if path == "/api/login" || path == "/api/login/totp" || path == "/api/register" {
 		return "login"
 	}
 	if strings.HasPrefix(path, "/api/search") {
@@ -139,17 +142,16 @@ func RateLimitMiddleware(rl *RateLimiter, next http.Handler) http.Handler {
 			return
 		}
 
-		// Use RemoteAddr as primary identity. X-Forwarded-For is trivially
-		// spoofable unless behind a trusted reverse proxy. If behind a proxy,
-		// take only the rightmost (last hop before our server) IP from XFF.
-		identity := r.RemoteAddr
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			parts := strings.Split(xff, ",")
-			// Use the last entry (closest proxy hop) -- less spoofable than first.
-			identity = strings.TrimSpace(parts[len(parts)-1])
+		identity := clientIP(r)
+
+		// HTTP Basic credentials (OPDS e-readers) are a password-guessing
+		// surface on any path, so they count against the login bucket.
+		path := r.URL.Path
+		if strings.HasPrefix(r.Header.Get("Authorization"), "Basic ") {
+			path = "/api/login"
 		}
 
-		allowed, retryAfter, rule, limit := rl.Check(identity, r.URL.Path)
+		allowed, retryAfter, rule, limit := rl.Check(identity, path)
 		if !allowed {
 			w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfter))
 			writeJSON(w, http.StatusTooManyRequests, map[string]interface{}{
@@ -163,4 +165,36 @@ func RateLimitMiddleware(rl *RateLimiter, next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// clientIP returns the address a request should be rate-limited under.
+//
+// The identity is the TCP peer's IP with the port stripped (a port-qualified
+// RemoteAddr would give every new connection its own bucket). X-Forwarded-For
+// is honoured only when the peer is a configured trusted proxy
+// (LIBRARR_TRUSTED_PROXIES); otherwise any client could send a fresh header
+// value per request and never hit a limit. When it is honoured, the list is
+// walked right to left past other trusted proxies, and the first untrusted
+// address is the client.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if !remoteFromTrustedProxy(r) {
+		return host
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		h := strings.TrimSpace(hops[i])
+		ip := net.ParseIP(h)
+		if ip == nil {
+			// Garbage in the chain: stop trusting it and use the peer.
+			return host
+		}
+		if !isTrustedProxyIP(ip) {
+			return ip.String()
+		}
+	}
+	return host
 }

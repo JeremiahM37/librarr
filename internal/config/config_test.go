@@ -463,3 +463,16 @@ func TestHasTorrentClient(t *testing.T) {
 		t.Error("transmission-only config should report a torrent client")
 	}
 }
+
+func TestNormalizeOpenAccess(t *testing.T) {
+	cases := map[string]string{
+		"": "lan", "lan": "lan", "LAN": "lan", "garbage": "lan",
+		"always": "always", "true": "always", "1": "always",
+		"never": "never", "false": "never", "off": "never",
+	}
+	for in, want := range cases {
+		if got := normalizeOpenAccess(in); got != want {
+			t.Errorf("normalizeOpenAccess(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

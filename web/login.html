@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>Sign in · Librarr</title>
+<link rel="stylesheet" href="/static/css/fonts.css">
+<link rel="stylesheet" href="/static/css/app.css">
+<script src="/static/js/vendor/tailwind.js"></script>
+<script src="/static/js/tailwind-config.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-200 font-sans antialiased">
+<main id="login-modal" class="auth-screen" aria-labelledby="login-subtitle">
+  <div class="auth-aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+  <div class="auth-shell">
+
+    <!-- Brand / hero panel -->
+    <aside class="auth-hero">
+      <div class="auth-brand">
+        <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none"><path d="M16 9.2c-2-1.5-4.6-2.2-8-2.2v15.5c3.4 0 6 .7 8 2.2m0-15.5c2-1.5 4.6-2.2 8-2.2v15.5c-3.4 0-6 .7-8 2.2m0-15.5v15.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+        <span class="auth-wordmark">Librarr</span>
+      </div>
+      <div class="auth-hero-copy">
+        <p class="auth-headline" data-i18n-html="auth_hero_headline">Every book you own, <em>beautifully</em> in one place.</p>
+        <p data-i18n="auth_hero_sub">Search every source at once, download in a click, and read anywhere.</p>
+      </div>
+      <div class="shelf" aria-hidden="true">
+        <i class="spine" style="--i:0;--h:62%;--hue:262"></i><i class="spine" style="--i:1;--h:82%;--hue:238"></i><i class="spine" style="--i:2;--h:54%;--hue:300"></i><i class="spine" style="--i:3;--h:92%;--hue:205"></i><i class="spine" style="--i:4;--h:70%;--hue:272"></i><i class="spine" style="--i:5;--h:78%;--hue:180"></i><i class="spine" style="--i:6;--h:58%;--hue:320"></i><i class="spine" style="--i:7;--h:88%;--hue:250"></i><i class="spine" style="--i:8;--h:66%;--hue:215"></i><i class="spine" style="--i:9;--h:74%;--hue:285"></i>
+        <span class="shelf-plank"></span>
+      </div>
+      <ul class="auth-features">
+        <li class="auth-feature" style="--i:1">
+          <span class="auth-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></span>
+          <span><strong data-i18n="auth_feat1_t"></strong><small data-i18n="auth_feat1_d"></small></span>
+        </li>
+        <li class="auth-feature" style="--i:2">
+          <span class="auth-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 19h14"/></svg></span>
+          <span><strong data-i18n="auth_feat2_t"></strong><small data-i18n="auth_feat2_d"></small></span>
+        </li>
+        <li class="auth-feature" style="--i:3">
+          <span class="auth-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></span>
+          <span><strong data-i18n="auth_feat3_t"></strong><small data-i18n="auth_feat3_d"></small></span>
+        </li>
+      </ul>
+    </aside>
+
+    <!-- Form panel -->
+    <section class="auth-panel">
+      <div class="auth-card">
+        <div class="auth-card-brand">
+          <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none"><path d="M16 9.2c-2-1.5-4.6-2.2-8-2.2v15.5c3.4 0 6 .7 8 2.2m0-15.5c2-1.5 4.6-2.2 8-2.2v15.5c-3.4 0-6 .7-8 2.2m0-15.5v15.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+          <span class="auth-wordmark">Librarr</span>
+        </div>
+        <p class="auth-eyebrow">Librarr</p>
+        <h2 id="login-subtitle" class="auth-title" data-i18n="login_subtitle">Sign in to continue</h2>
+
+        <!-- First-run welcome banner (shown only when has_users=false) -->
+        <div id="first-run-banner" class="hidden auth-banner" role="status">
+          <span class="auth-banner-tag">Setup</span>
+          <span>First-run: create your admin account below.</span>
+        </div>
+
+        <!-- Shown when the operator configured AUTH_USERNAME/AUTH_PASSWORD but no accounts exist yet -->
+        <div id="legacy-hint" class="hidden auth-banner" role="note">
+          <span class="auth-banner-tag">Admin</span>
+          <span>Sign in with the AUTH_USERNAME / AUTH_PASSWORD from your .env. Then add accounts under Settings &rarr; User Management.</span>
+        </div>
+
+        <!-- Single sign-on, embedded (OIDC_EMBED_LOGIN): the identity provider's own sign-in page -->
+        <div id="sso-embed" class="hidden">
+          <div id="sso-error" class="auth-error hidden" role="alert" data-i18n="sso_failed"></div>
+          <button type="button" id="sso-retry" class="auth-submit hidden" data-action="retrySSO"><span class="btn-label" data-i18n="sso_retry">Try again</span></button>
+          <iframe id="sso-frame" class="sso-frame" title="Sign in" referrerpolicy="no-referrer"></iframe>
+        </div>
+
+        <!-- Login Form -->
+        <form id="login-form" class="auth-form">
+          <div class="field">
+            <label for="login-username" class="field-label" data-i18n="label_username">Username</label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-3.6 3.6-5.6 7-5.6s6.4 2 7 5.6"/></svg>
+              <input type="text" id="login-username" class="field-input" placeholder="Username" data-i18n-placeholder="ph_username" autocomplete="username" autocapitalize="none" spellcheck="false">
+            </div>
+          </div>
+          <div class="field">
+            <label for="login-password" class="field-label" data-i18n="label_password">Password</label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/></svg>
+              <input type="password" id="login-password" class="field-input" placeholder="Password" data-i18n-placeholder="ph_password" autocomplete="current-password">
+              <button type="button" class="pw-toggle" data-toggle-password="login-password" aria-label="Show password" aria-pressed="false"><svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg><svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 6a9 9 0 011.4-.1c6 0 9.5 6.1 9.5 6.1a16 16 0 01-3.2 3.9M6.6 7.3A16 16 0 002.5 12S6 18.5 12 18.5c1.5 0 2.8-.4 4-.9M9.9 9.9a3 3 0 004.2 4.2"/></svg></button>
+            </div>
+          </div>
+          <div id="login-error" class="auth-error hidden" role="alert"></div>
+          <button type="submit" class="auth-submit">
+            <span class="btn-label" data-i18n="login_sign_in">Sign In</span><svg class="btn-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6l6 6-6 6"/></svg><svg class="btn-spinner spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3"/><path class="opacity-90" fill="currentColor" d="M12 3a9 9 0 019 9h-3a6 6 0 00-6-6V3z"/></svg>
+          </button>
+          <div id="login-oidc-btn" class="hidden">
+            <div class="auth-divider"><span data-i18n="login_or">or</span></div>
+            <a id="oidc-login-link" href="/auth/oidc/login" class="auth-secondary" data-i18n="login_sso">
+              Login with SSO
+            </a>
+          </div>
+          <p id="login-register-link" class="auth-alt hidden" data-i18n-html="login_no_account">
+            No account? <a href="#" data-action="showRegisterForm">Register</a>
+          </p>
+        </form>
+
+        <!-- TOTP Form (shown after password login when 2FA is enabled) -->
+        <form id="totp-form" class="auth-form hidden">
+          <p class="auth-hint" data-i18n="totp_enter_code">Enter the 6-digit code from your authenticator app, or a backup code.</p>
+          <div class="field">
+            <label for="totp-code" class="field-label" data-i18n="totp_code_label">TOTP Code</label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5L19 4m-3 3l2.5 2.5M13.5 9.5L16 12"/></svg>
+              <input type="text" id="totp-code" class="field-input field-input-code" placeholder="000000" autocomplete="one-time-code" inputmode="numeric" maxlength="8">
+            </div>
+          </div>
+          <div id="totp-error" class="auth-error hidden" role="alert"></div>
+          <button type="submit" class="auth-submit">
+            <span class="btn-label" data-i18n="totp_verify">Verify</span><svg class="btn-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6l6 6-6 6"/></svg><svg class="btn-spinner spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3"/><path class="opacity-90" fill="currentColor" d="M12 3a9 9 0 019 9h-3a6 6 0 00-6-6V3z"/></svg>
+          </button>
+          <p class="auth-alt"><a href="#" data-action="showLoginForm" data-i18n="back_to_login">Back to login</a></p>
+        </form>
+
+        <!-- Register Form -->
+        <form id="register-form" class="auth-form hidden">
+          <div class="field">
+            <label for="register-username" class="field-label" data-i18n="label_username">Username</label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c.6-3.6 3.6-5.6 7-5.6s6.4 2 7 5.6"/></svg>
+              <input type="text" id="register-username" class="field-input" placeholder="Choose a username" data-i18n-placeholder="ph_choose_username" autocomplete="username" autocapitalize="none" spellcheck="false">
+            </div>
+          </div>
+          <div class="field">
+            <label for="register-password" class="field-label" data-i18n="label_password">Password</label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/></svg>
+              <input type="password" id="register-password" class="field-input" placeholder="Min 6 characters" data-i18n-placeholder="ph_min_6_chars" autocomplete="new-password">
+              <button type="button" class="pw-toggle" data-toggle-password="register-password" aria-label="Show password" aria-pressed="false"><svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg><svg class="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 6a9 9 0 011.4-.1c6 0 9.5 6.1 9.5 6.1a16 16 0 01-3.2 3.9M6.6 7.3A16 16 0 002.5 12S6 18.5 12 18.5c1.5 0 2.8-.4 4-.9M9.9 9.9a3 3 0 004.2 4.2"/></svg></button>
+            </div>
+          </div>
+          <div id="invite-code-field" class="field">
+            <label for="register-invite-code" class="field-label">Invite Code</label>
+            <div class="field-control">
+              <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5L19 4m-3 3l2.5 2.5M13.5 9.5L16 12"/></svg>
+              <input type="text" id="register-invite-code" class="field-input" placeholder="Enter invite code from admin" autocomplete="off">
+            </div>
+          </div>
+          <div id="register-error" class="auth-error hidden" role="alert"></div>
+          <button type="submit" class="auth-submit auth-submit-create">
+            <span class="btn-label" data-i18n="create_account">Create Account</span><svg class="btn-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6l6 6-6 6"/></svg><svg class="btn-spinner spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-25" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3"/><path class="opacity-90" fill="currentColor" d="M12 3a9 9 0 019 9h-3a6 6 0 00-6-6V3z"/></svg>
+          </button>
+          <p class="auth-alt"><a href="#" data-action="showLoginForm" data-i18n="back_to_login">Back to login</a></p>
+        </form>
+
+        <p class="auth-private">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.5-3 7.8-7.5 9.5-4.5-1.7-7.5-5-7.5-9.5V6L12 3z"/><path d="M9 12l2.2 2.2L15 10.4"/></svg>
+          <span data-i18n="auth_private_note">Self-hosted. Your library stays on your server.</span>
+        </p>
+      </div>
+    </section>
+  </div>
+</main>
+
+
+<script src="/static/js/i18n.js"></script>
+<script src="/static/js/auth.js"></script>
+<script src="/static/js/ui-fx.js"></script>
+</body>
+</html>

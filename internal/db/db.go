@@ -28,7 +28,15 @@ func New(path string) (*DB, error) {
 		return nil, fmt.Errorf("create db directory: %w", err)
 	}
 
-	db, err := sql.Open("sqlite", path+"?_journal_mode=WAL&_busy_timeout=10000")
+	if err := ApplyPendingRestore(path); err != nil {
+		return nil, fmt.Errorf("apply pending restore: %w", err)
+	}
+
+	// modernc.org/sqlite ignores mattn-style "_journal_mode=" / "_busy_timeout="
+	// DSN parameters; pragmas must be passed as _pragma=name(value). Without
+	// this the database ran in rollback-journal mode with no busy timeout, so
+	// concurrent readers/writers failed immediately with SQLITE_BUSY.
+	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)")
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
@@ -123,6 +131,15 @@ func (d *DB) migrate() error {
 		created_at REAL NOT NULL DEFAULT (strftime('%s','now')),
 		last_login REAL
 	)`)
+	// SSO identities: which provider account (issuer + stable subject) belongs to which user.
+	migrations = append(migrations, `CREATE TABLE IF NOT EXISTS oidc_identities (
+		issuer TEXT NOT NULL,
+		sub TEXT NOT NULL,
+		user_id INTEGER NOT NULL,
+		created_at REAL NOT NULL DEFAULT (strftime('%s','now')),
+		PRIMARY KEY (issuer, sub)
+	)`)
+	migrations = append(migrations, `CREATE INDEX IF NOT EXISTS idx_oidc_identities_user ON oidc_identities(user_id)`)
 	migrations = append(migrations, `CREATE TABLE IF NOT EXISTS backup_codes (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		user_id INTEGER NOT NULL,
@@ -305,6 +322,16 @@ func (d *DB) migrate() error {
 		uses INTEGER NOT NULL DEFAULT 0,
 		expires_at REAL,
 		created_at REAL NOT NULL DEFAULT (strftime('%s','now'))
+	)`)
+
+	// Persisted login sessions. Only a SHA-256 of the token is stored, so a
+	// leaked database file does not hand out live session cookies.
+	migrations = append(migrations, `CREATE TABLE IF NOT EXISTS sessions (
+		token_hash TEXT PRIMARY KEY,
+		user_id INTEGER NOT NULL DEFAULT 0,
+		username TEXT NOT NULL DEFAULT '',
+		role TEXT NOT NULL DEFAULT '',
+		expiry REAL NOT NULL
 	)`)
 
 	for _, m := range migrations {

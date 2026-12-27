@@ -1,0 +1,72 @@
+# Hardened production template. Copy it next to a .env (see .env.example),
+# edit the marked values, then:  docker compose -f docker-compose.prod.yml up -d
+#
+# Put a TLS-terminating reverse proxy (Caddy / nginx / Traefik) in front and
+# list its address in LIBRARR_TRUSTED_PROXIES. Don't publish 5050 to the
+# internet directly.
+services:
+  librarr:
+    # Pin a released version (or a digest) rather than :latest and update on purpose.
+    image: ghcr.io/jcraney143/librarr:1.2.1
+    container_name: librarr
+    restart: unless-stopped
+
+    # Bind to loopback / the proxy network only; the reverse proxy reaches it.
+    ports:
+      - "127.0.0.1:5050:5050"
+
+    env_file: .env
+    environment:
+      LIBRARR_PORT: "5050"
+      LIBRARR_DB_PATH: /data/librarr.db
+      SETTINGS_FILE: /data/settings.json
+      # EDIT: the subnet your reverse proxy connects from.
+      LIBRARR_TRUSTED_PROXIES: "172.16.0.0/12"
+      LIBRARR_OPEN_ACCESS: "never"   # refuse to run open; configure auth in .env
+      LOG_FORMAT: json
+      PUID: "1000"
+      PGID: "1000"
+
+    volumes:
+      # Named volume for the database, settings and backups. Copy
+      # /data/backups off the host regularly.
+      - librarr-data:/data
+      # EDIT: your library locations.
+      - /srv/media/ebooks:/books/ebooks
+      - /srv/media/audiobooks:/books/audiobooks
+      - /srv/media/manga:/books/manga
+
+    # Container hardening. The entrypoint starts as root only to fix ownership
+    # of the mounts, then drops to PUID:PGID before running librarr.
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:           # just enough for the entrypoint's chown + su-exec drop
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+    pids_limit: 256
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 512M
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5050/readyz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  librarr-data:

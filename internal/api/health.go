@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -24,6 +25,13 @@ var startTime = time.Now()
 func (s *Server) handleRoot(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Write(indexHTML)
+}
+
+// handleLoginPage serves the dedicated sign-in / setup page. It is public (the
+// page itself holds no data); the API calls it makes enforce all auth.
+func (s *Server) handleLoginPage(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(loginHTML)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
@@ -60,6 +68,20 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		"sources":         sourceNames,
 		"library_items":   libraryTotal,
 	})
+}
+
+// handleReadyz is the readiness probe: it succeeds only when the database
+// answers, so orchestrators stop routing to an instance whose DB is wedged or
+// whose volume went away. Unlike /api/health it reveals nothing else.
+func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.db.Ping(ctx); err != nil {
+		slog.Error("readiness check failed", "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]interface{}{"status": "unavailable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "ready"})
 }
 
 func formatDuration(d time.Duration) string {

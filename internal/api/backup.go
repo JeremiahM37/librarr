@@ -2,6 +2,7 @@ package api
 
 import (
 	"archive/zip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -33,8 +34,8 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 		return '_'
 	}, name)
 
-	backupDir := filepath.Join(filepath.Dir(s.db.GetDBPath()), "backups")
-	if err := os.MkdirAll(backupDir, 0755); err != nil {
+	backupDir := s.backupDir()
+	if err := os.MkdirAll(backupDir, 0700); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]interface{}{
 			"success": false, "error": "Failed to create backup directory",
 		})
@@ -50,8 +51,8 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Cleanup old backups (keep last 5).
-	s.cleanupOldBackups(backupDir, 5)
+	// Prune old backups.
+	s.cleanupOldBackups(backupDir, s.backupKeep())
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
@@ -60,6 +61,7 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
+	extendTransferDeadlines(w)
 	// Create a temporary backup.
 	tmpDir := os.TempDir()
 	zipPath := filepath.Join(tmpDir, fmt.Sprintf("librarr-backup-%d.zip", time.Now().Unix()))
@@ -118,6 +120,7 @@ func (s *Server) handleListBackups(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
+	extendTransferDeadlines(w)
 	if err := r.ParseMultipartForm(50 << 20); err != nil { // 50MB max
 		writeJSON(w, http.StatusBadRequest, map[string]interface{}{
 			"success": false, "error": "Failed to parse upload: " + err.Error(),
@@ -215,31 +218,132 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) createBackupZip(zipPath string) error {
-	f, err := os.Create(zipPath)
+func (s *Server) createBackupZip(zipPath string) (err error) {
+	// Snapshot the database first. Zipping the live .db file of a WAL-mode
+	// database races with writers and can capture a torn or stale copy.
+	snapDir, err := os.MkdirTemp(filepath.Dir(zipPath), ".librarr-snap-*")
+	if err != nil {
+		return fmt.Errorf("snapshot dir: %w", err)
+	}
+	defer os.RemoveAll(snapDir)
+	snapPath := filepath.Join(snapDir, "librarr.db")
+	if err := s.db.Snapshot(snapPath); err != nil {
+		return fmt.Errorf("snapshot db: %w", err)
+	}
+
+	// 0600: the archive contains settings.json, which holds credentials.
+	f, err := os.OpenFile(zipPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() {
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}()
 
 	zw := zip.NewWriter(f)
-	defer zw.Close()
+	defer func() {
+		if cerr := zw.Close(); err == nil {
+			err = cerr
+		}
+	}()
 
-	// Add DB file.
-	dbPath := s.db.GetDBPath()
-	if err := addFileToZip(zw, dbPath, "librarr.db"); err != nil {
+	if err := addFileToZip(zw, snapPath, "librarr.db"); err != nil {
 		return fmt.Errorf("add db: %w", err)
 	}
 
 	// Add settings file if exists.
 	settingsPath := s.cfg.SettingsFile
 	if settingsPath != "" {
-		if _, err := os.Stat(settingsPath); err == nil {
-			addFileToZip(zw, settingsPath, "settings.json")
+		if _, statErr := os.Stat(settingsPath); statErr == nil {
+			if err := addFileToZip(zw, settingsPath, "settings.json"); err != nil {
+				slog.Warn("backup: could not add settings.json", "error", err)
+			}
 		}
 	}
 
 	return nil
+}
+
+func (s *Server) backupDir() string {
+	return filepath.Join(filepath.Dir(s.db.GetDBPath()), "backups")
+}
+
+func (s *Server) backupKeep() int {
+	if s.cfg.BackupKeep > 0 {
+		return s.cfg.BackupKeep
+	}
+	return 7
+}
+
+// runBackupLoop writes a backup every BACKUP_INTERVAL_HOURS. On start it backs
+// up straight away if the newest backup is older than the interval, so a
+// container that restarts more often than the interval still gets backed up.
+func (s *Server) runBackupLoop(ctx context.Context) {
+	interval := time.Duration(s.cfg.BackupIntervalHours) * time.Hour
+	if interval < time.Hour {
+		interval = 24 * time.Hour
+	}
+	slog.Info("scheduled backups enabled", "interval", interval, "keep", s.backupKeep(), "dir", s.backupDir())
+
+	if s.newestBackupAge() > interval {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Minute): // let startup settle
+		}
+		s.runScheduledBackup()
+	}
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.runScheduledBackup()
+		}
+	}
+}
+
+func (s *Server) runScheduledBackup() {
+	dir := s.backupDir()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		slog.Error("scheduled backup: cannot create directory", "error", err)
+		return
+	}
+	zipPath := filepath.Join(dir, fmt.Sprintf("librarr-backup-auto-%s.zip", time.Now().Format("2006-01-02_150405")))
+	if err := s.createBackupZip(zipPath); err != nil {
+		slog.Error("scheduled backup failed", "error", err)
+		_ = os.Remove(zipPath)
+		return
+	}
+	slog.Info("scheduled backup written", "file", filepath.Base(zipPath))
+	s.cleanupOldBackups(dir, s.backupKeep())
+}
+
+// newestBackupAge returns how old the most recent backup is, or a huge value
+// when there is none.
+func (s *Server) newestBackupAge() time.Duration {
+	entries, err := os.ReadDir(s.backupDir())
+	if err != nil {
+		return 1<<62 - 1
+	}
+	var newest time.Time
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".zip") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+	}
+	if newest.IsZero() {
+		return 1<<62 - 1
+	}
+	return time.Since(newest)
 }
 
 func addFileToZip(zw *zip.Writer, filePath, archiveName string) error {

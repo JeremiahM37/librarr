@@ -10,7 +10,7 @@ older tag.
 
 Please report privately, not in a public issue:
 
-- **Preferred:** [Report a vulnerability](https://github.com/JeremiahM37/librarr/security/advisories/new)
+- **Preferred:** [Report a vulnerability](https://github.com/jcraney143/librarr/security/advisories/new)
   via GitHub's private vulnerability reporting.
 - Alternatively, open a GitHub issue titled "Security contact request" with no
   technical detail and we'll arrange a private channel.
@@ -41,11 +41,18 @@ Librarr is designed to run on a private network or behind a reverse proxy with
 authentication. Note in particular:
 
 - **Do not expose an unauthenticated instance to the internet.** With no users
-  in the database, no `AUTH_USERNAME`/`AUTH_PASSWORD`, and no `API_KEY`, the
-  instance treats every caller as an administrator so that first-run setup
-  works. Configure authentication before exposing the service.
-- The first account created via `/api/register` becomes the administrator.
+  in the database, no `AUTH_USERNAME`/`AUTH_PASSWORD`, and no `API_KEY`, callers on
+  loopback or a private network are treated as administrators so first-run setup works
+  (`LIBRARR_OPEN_ACCESS=lan`, the default). Everyone else, including requests relayed by a
+  reverse proxy not listed in `LIBRARR_TRUSTED_PROXIES`, is refused until an account exists.
+  `LIBRARR_OPEN_ACCESS=always` restores the old "everyone is admin" behaviour and is unsafe on
+  anything reachable from the internet.
+- The first account created via `/api/register` becomes the administrator, and can only be
+  created from the local network (or with the API key / legacy login when one is configured).
   Create it immediately after deployment.
+- Behind a reverse proxy, set `LIBRARR_TRUSTED_PROXIES`; otherwise rate limits cannot tell
+  clients apart and `Secure`/HSTS are not applied.
+- `/metrics` requires authentication whenever authentication is configured.
 - `LIBRARR_INSECURE_ALLOW_PRIVATE_URLS=1` disables the SSRF guard on outbound
   download URLs. Only set it when you intentionally download from a LAN mirror.
 

@@ -4,6 +4,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -30,7 +32,26 @@ import (
 // it, handleStatic's hour-long Cache-Control means an upgraded binary's
 // css/js can take up to an hour to reach a browser that already has the
 // page cached, not just on the next full page load.
-var indexHTML = versionStaticAssets(web.IndexHTML, version.Version)
+var indexHTML = versionStaticAssets(web.IndexHTML, assetVersion())
+var loginHTML = versionStaticAssets(web.LoginHTML, assetVersion())
+
+// assetVersion is the release version plus a short hash of the embedded static
+// files, so a rebuild that changes any css/js changes every asset URL even
+// when the release number did not move.
+func assetVersion() string {
+	h := sha256.New()
+	_ = fs.WalkDir(web.StaticFS, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || strings.HasPrefix(path, "static/js/vendor") {
+			return nil
+		}
+		if b, err := fs.ReadFile(web.StaticFS, path); err == nil {
+			h.Write([]byte(path))
+			h.Write(b)
+		}
+		return nil
+	})
+	return version.Version + "-" + hex.EncodeToString(h.Sum(nil))[:8]
+}
 
 var staticAssetAttr = regexp.MustCompile(`(src|href)="(/static/[^"?]+)"`)
 
@@ -71,7 +92,7 @@ type Server struct {
 
 // NewServer creates the HTTP API server.
 func NewServer(cfg *config.Config, database *db.DB, searchMgr *search.Manager, downloadMgr *download.Manager, qb *download.QBittorrentClient, transmission *download.TransmissionClient, sab *download.SABnzbdClient, organizer *organize.Organizer, targets *organize.LibraryTargets) *Server {
-	sessions := NewSessionStore()
+	sessions := NewPersistentSessionStore(database)
 
 	// Configure which reverse proxies may set forwarded headers we honor.
 	setTrustedProxies(cfg.TrustedProxies)
@@ -173,6 +194,9 @@ func (s *Server) StartScheduler(ctx context.Context) {
 	if s.authorMonitor != nil && s.cfg.AuthorMonitorEnabled {
 		go s.runAuthorMonitorLoop(ctx)
 	}
+	if s.cfg.BackupEnabled {
+		go s.runBackupLoop(ctx)
+	}
 	if s.wishlistClean != nil && s.cfg.WishlistCleanupEnabled {
 		go s.wishlistClean.Start(ctx)
 	}
@@ -234,6 +258,7 @@ func (s *Server) registerRoutes() {
 func (s *Server) registerCoreRoutes() {
 	// Root -- API info page.
 	s.mux.HandleFunc("GET /{$}", s.handleRoot)
+	s.mux.HandleFunc("GET /login", s.handleLoginPage)
 
 	// Frontend assets (CSS/JS/fonts), embedded in the binary. Served without
 	// auth (isExempt allows /static/) — the login screen needs them too.
@@ -242,6 +267,7 @@ func (s *Server) registerCoreRoutes() {
 	// Health checks.
 	s.mux.HandleFunc("GET /health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
+	s.mux.HandleFunc("GET /readyz", s.handleReadyz)
 
 	// OpenAPI 3.1 spec — AI agents / tooling can introspect this to
 	// discover endpoints, request shapes, and response shapes without
@@ -266,7 +292,7 @@ func (s *Server) registerAuthRoutes() {
 	// Authentication.
 	s.mux.HandleFunc("POST /api/login", handleLogin(s.cfg, s.db, s.sessions))
 	s.mux.HandleFunc("POST /api/login/totp", handleLoginTOTP(s.db, s.sessions))
-	s.mux.HandleFunc("POST /api/register", handleRegister(s.db, s.sessions))
+	s.mux.HandleFunc("POST /api/register", handleRegister(s.cfg, s.db, s.sessions))
 	s.mux.HandleFunc("POST /api/logout", handleLogout(s.sessions, s.db))
 	s.mux.HandleFunc("GET /api/auth/status", handleAuthStatus(s.cfg, s.db, s.sessions))
 
@@ -588,6 +614,13 @@ func (s *Server) securityHeadersMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-XSS-Protection", "1; mode=block")
+		// HSTS only when the request really arrived over TLS (directly or via a
+		// trusted proxy); sending it over plain HTTP is ignored by browsers and
+		// misleading in logs. No includeSubDomains/preload: those are
+		// irreversible-ish decisions for the operator's whole domain.
+		if isSecureRequest(r) {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		// Strict CSP: no inline scripts anywhere (the UI uses external files +
 		// event delegation, and Tailwind/Inter are vendored under /static/).
@@ -598,9 +631,17 @@ func (s *Server) securityHeadersMiddleware(next http.Handler) http.Handler {
 		//     external sources (Open Library, Anna's Archive, indexers), plus
 		//     the operator's own media services, which on a LAN are usually
 		//     plain http and would otherwise be blocked.
+		//   frame-src — only the sign-in page may embed the identity provider
+		//     (OIDC_EMBED_LOGIN); every other page keeps default-src 'self'.
+		frameSrc := ""
+		if r.URL.Path == "/login" && s.cfg != nil && s.cfg.HasOIDCEmbed() {
+			if origin := httpOrigin(s.cfg.OIDCIssuer); origin != "" {
+				frameSrc = "frame-src 'self' " + origin + "; "
+			}
+		}
 		w.Header().Set("Content-Security-Policy",
 			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "+
-				"img-src "+s.imgSrcDirective()+"; font-src 'self'; connect-src 'self'; "+
+				"img-src "+s.imgSrcDirective()+"; font-src 'self'; connect-src 'self'; "+frameSrc+
 				"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
 		next.ServeHTTP(w, r)
 	})

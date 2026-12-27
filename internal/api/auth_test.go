@@ -78,7 +78,7 @@ func TestSessionStore_Expiry(t *testing.T) {
 
 	// Manually expire the session
 	store.mu.Lock()
-	store.sessions[token].Expiry = time.Now().Add(-1 * time.Hour)
+	store.sessions[hashToken(token)].Expiry = time.Now().Add(-1 * time.Hour)
 	store.mu.Unlock()
 
 	if store.Valid(token) {
@@ -87,7 +87,7 @@ func TestSessionStore_Expiry(t *testing.T) {
 
 	// Should also be cleaned up from the store
 	store.mu.RLock()
-	_, exists := store.sessions[token]
+	_, exists := store.sessions[hashToken(token)]
 	store.mu.RUnlock()
 	if exists {
 		t.Error("expected expired session to be deleted from store")
@@ -300,10 +300,10 @@ func TestIsExempt(t *testing.T) {
 		// an API key is configured, so isExempt itself should say false here.
 		{"/opds", false},
 		{"/opds/books", false},
-		{"/metrics", true},
+		{"/metrics", false},
 		{"/auth/oidc/callback", true},
 		// OpenAPI spec is public so AI agents / tooling can introspect the
-		// API without prior auth (same precedent as /metrics and /health).
+		// API without prior auth (same precedent as /health).
 		{"/api/openapi.json", true},
 		{"/api/search", false},
 		{"/api/download", false},

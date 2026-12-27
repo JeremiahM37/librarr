@@ -54,12 +54,6 @@ func setTrustedProxies(entries []string) {
 // (RemoteAddr) is in the configured trusted-proxy set. With no proxies
 // configured this is always false, so spoofed forwarded headers are ignored.
 func remoteFromTrustedProxy(r *http.Request) bool {
-	trustedProxiesMu.RLock()
-	nets := trustedProxies
-	trustedProxiesMu.RUnlock()
-	if len(nets) == 0 {
-		return false
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
@@ -68,6 +62,14 @@ func remoteFromTrustedProxy(r *http.Request) bool {
 	if ip == nil {
 		return false
 	}
+	return isTrustedProxyIP(ip)
+}
+
+// isTrustedProxyIP reports whether ip falls in the configured trusted-proxy set.
+func isTrustedProxyIP(ip net.IP) bool {
+	trustedProxiesMu.RLock()
+	nets := trustedProxies
+	trustedProxiesMu.RUnlock()
 	for _, n := range nets {
 		if n.Contains(ip) {
 			return true
@@ -198,4 +200,96 @@ func ensureSessionForUser(w http.ResponseWriter, r *http.Request, sessions *Sess
 	}
 	setSessionCookie(w, r, token, 86400)
 	return true
+}
+
+// unusablePasswordHash returns the hash of a random secret nobody knows, for
+// accounts that only ever sign in through SSO.
+func unusablePasswordHash() (string, error) {
+	seed := make([]byte, 32)
+	if _, err := rand.Read(seed); err != nil {
+		return "", fmt.Errorf("generate random password seed: %w", err)
+	}
+	return hashPassword(hex.EncodeToString(seed))
+}
+
+// oidcRole is the role a newly created SSO account gets. Admin is never
+// implied by being first: only people named in OIDC_ADMIN_USERS (by username or
+// email) start as admins, everyone else gets OIDC_DEFAULT_ROLE.
+func oidcRole(cfg *config.Config, username, email string) string {
+	for _, a := range cfg.OIDCAdminUsers {
+		if strings.EqualFold(a, username) || (email != "" && strings.EqualFold(a, email)) {
+			return "admin"
+		}
+	}
+	if cfg.OIDCDefaultRole == "" {
+		return "user"
+	}
+	return cfg.OIDCDefaultRole
+}
+
+// resolveOIDCIdentity maps a verified provider login to a Librarr user.
+//
+// The provider account (issuer + stable "sub") is what identifies a person, not
+// the username claim: usernames and emails can be changed or reused at the
+// provider, so matching on them alone would let someone adopt another person's
+// account, an admin's included. The first login of a provider account links it
+// to a user:
+//   - a new username creates a fresh account (OIDC_AUTO_CREATE_USERS);
+//   - a username that already belongs to a local account is refused, unless
+//     OIDC_LINK_EXISTING_USERS is on and that account is not tied to another
+//     provider account yet.
+func resolveOIDCIdentity(cfg *config.Config, database *db.DB, sub, username, email string) (*models.User, error) {
+	if cfg == nil || !cfg.HasOIDC() {
+		return nil, nil
+	}
+	username = strings.TrimSpace(username)
+	if sub == "" || username == "" {
+		return nil, fmt.Errorf("the identity provider did not return a usable account identifier")
+	}
+
+	if u, err := database.GetUserByOIDCIdentity(cfg.OIDCIssuer, sub); err == nil {
+		return u, nil
+	}
+
+	if existing, err := database.GetUserByUsername(username); err == nil {
+		if linked, _ := database.HasOIDCIdentity(existing.ID); linked {
+			return nil, fmt.Errorf("the username %q already belongs to a different account", username)
+		}
+		if !cfg.OIDCLinkExistingUsers {
+			return nil, fmt.Errorf("a local account named %q already exists and is not linked to this identity (an administrator can set OIDC_LINK_EXISTING_USERS=true to link it)", username)
+		}
+		if err := database.LinkOIDCIdentity(cfg.OIDCIssuer, sub, existing.ID); err != nil {
+			return nil, fmt.Errorf("link identity: %w", err)
+		}
+		slog.Info("OIDC identity linked to existing user", "user", existing.Username, "sub", sub)
+		return existing, nil
+	}
+
+	if !cfg.OIDCAutoCreateUsers {
+		return nil, fmt.Errorf("user %q not found and auto-creation is disabled", username)
+	}
+	passHash, err := unusablePasswordHash()
+	if err != nil {
+		return nil, err
+	}
+	role := oidcRole(cfg, username, email)
+	id, err := database.CreateUser(username, passHash, role)
+	if err != nil {
+		return nil, fmt.Errorf("create user: %w", err)
+	}
+	if err := database.LinkOIDCIdentity(cfg.OIDCIssuer, sub, id); err != nil {
+		_ = database.DeleteUser(id)
+		return nil, fmt.Errorf("link identity: %w", err)
+	}
+	user, err := database.GetUser(id)
+	if err != nil {
+		return nil, fmt.Errorf("load created user: %w", err)
+	}
+	slog.Info("OIDC user created", "id", id, "username", username, "role", role)
+	if role != "admin" {
+		if n, _ := database.CountUsers(); n == 1 {
+			slog.Warn("the first SSO account was created without admin rights; name admins in OIDC_ADMIN_USERS", "username", username)
+		}
+	}
+	return user, nil
 }

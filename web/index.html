@@ -15,87 +15,6 @@
 <!-- Toast Container -->
 <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
 
-<!-- Login Modal -->
-<div id="login-modal" class="fixed inset-0 z-40 modal-backdrop hidden items-center justify-center">
-  <div class="bg-slate-900 border border-slate-700 rounded-xl p-8 w-full max-w-md mx-4 shadow-2xl">
-    <div class="flex items-center gap-3 mb-6">
-      <div class="w-10 h-10 bg-indigo-600 rounded-lg flex items-center justify-center">
-        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
-      </div>
-      <div>
-        <h2 class="text-xl font-bold text-white">Librarr</h2>
-        <p id="login-subtitle" class="text-sm text-slate-400" data-i18n="login_subtitle">Sign in to continue</p>
-      </div>
-    </div>
-
-    <!-- First-run welcome banner (shown only when has_users=false) -->
-    <div id="first-run-banner" class="hidden mb-5 px-3 py-2 rounded-lg bg-indigo-500/10 border border-indigo-500/30 flex items-center gap-2">
-      <span class="text-[10px] font-semibold uppercase tracking-wider bg-indigo-500 text-white px-2 py-0.5 rounded">Setup</span>
-      <span class="text-xs text-slate-300">First-run: create your admin account below.</span>
-    </div>
-
-    <!-- Login Form -->
-    <form id="login-form" class="space-y-4">
-      <div>
-        <label class="block text-sm font-medium text-slate-300 mb-1" data-i18n="label_username">Username</label>
-        <input type="text" id="login-username" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500" placeholder="Username" data-i18n-placeholder="ph_username" autocomplete="username">
-      </div>
-      <div>
-        <label class="block text-sm font-medium text-slate-300 mb-1" data-i18n="label_password">Password</label>
-        <input type="password" id="login-password" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500" placeholder="Password" data-i18n-placeholder="ph_password" autocomplete="current-password">
-      </div>
-      <div id="login-error" class="text-red-400 text-sm hidden"></div>
-      <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2.5 rounded-lg transition-colors" data-i18n="login_sign_in">
-        Sign In
-      </button>
-      <div id="login-oidc-btn" class="hidden">
-        <div class="flex items-center gap-3 my-2"><div class="flex-1 border-t border-slate-700"></div><span class="text-xs text-slate-500" data-i18n="login_or">or</span><div class="flex-1 border-t border-slate-700"></div></div>
-        <a id="oidc-login-link" href="/auth/oidc/login" class="block w-full text-center bg-slate-700 hover:bg-slate-600 text-white font-semibold py-2.5 rounded-lg transition-colors" data-i18n="login_sso">
-          Login with SSO
-        </a>
-      </div>
-      <p id="login-register-link" class="text-center text-sm text-slate-500 hidden" data-i18n-html="login_no_account">
-        No account? <a href="#" data-action="showRegisterForm" class="text-indigo-400 hover:text-indigo-300">Register</a>
-      </p>
-    </form>
-
-    <!-- TOTP Form (shown after password login when 2FA is enabled) -->
-    <form id="totp-form" class="space-y-4 hidden">
-      <p class="text-sm text-slate-400" data-i18n="totp_enter_code">Enter the 6-digit code from your authenticator app, or a backup code.</p>
-      <div>
-        <label class="block text-sm font-medium text-slate-300 mb-1" data-i18n="totp_code_label">TOTP Code</label>
-        <input type="text" id="totp-code" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 text-center text-lg tracking-widest" placeholder="000000" autocomplete="one-time-code" maxlength="8">
-      </div>
-      <div id="totp-error" class="text-red-400 text-sm hidden"></div>
-      <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2.5 rounded-lg transition-colors" data-i18n="totp_verify">
-        Verify
-      </button>
-      <p class="text-center text-sm"><a href="#" data-action="showLoginForm" class="text-slate-500 hover:text-slate-300" data-i18n="back_to_login">Back to login</a></p>
-    </form>
-
-    <!-- Register Form -->
-    <form id="register-form" class="space-y-4 hidden">
-      <div>
-        <label class="block text-sm font-medium text-slate-300 mb-1" data-i18n="label_username">Username</label>
-        <input type="text" id="register-username" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500" placeholder="Choose a username" data-i18n-placeholder="ph_choose_username" autocomplete="username">
-      </div>
-      <div>
-        <label class="block text-sm font-medium text-slate-300 mb-1" data-i18n="label_password">Password</label>
-        <input type="password" id="register-password" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500" placeholder="Min 6 characters" data-i18n-placeholder="ph_min_6_chars" autocomplete="new-password">
-      </div>
-      <div id="invite-code-field">
-        <label class="block text-sm font-medium text-slate-300 mb-1">Invite Code</label>
-        <input type="text" id="register-invite-code" class="w-full bg-slate-800 border border-slate-600 rounded-lg px-4 py-2.5 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500" placeholder="Enter invite code from admin" autocomplete="off">
-      </div>
-      <div id="register-error" class="text-red-400 text-sm hidden"></div>
-      <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2.5 rounded-lg transition-colors" data-i18n="create_account">
-        Create Account
-      </button>
-      <p class="text-center text-sm"><a href="#" data-action="showLoginForm" class="text-slate-500 hover:text-slate-300" data-i18n="back_to_login">Back to login</a></p>
-    </form>
-  </div>
-</div>
-
 <!-- Discover Book Detail Modal -->
 <div id="discover-modal" class="fixed inset-0 z-40 modal-backdrop hidden items-center justify-center p-4">
   <div class="bg-slate-900 border border-slate-700 rounded-xl w-full max-w-lg mx-4 shadow-2xl max-h-[90vh] overflow-y-auto">
@@ -121,11 +40,11 @@
         <button data-action="toggleMobileNav" class="hamburger-btn text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors" aria-label="Menu">
           <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
         </button>
-        <div class="w-9 h-9 bg-indigo-600 rounded-lg flex items-center justify-center flex-shrink-0">
-          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
-        </div>
+        <span class="brand-mark brand-mark-sm" aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none"><path d="M16 9.2c-2-1.5-4.6-2.2-8-2.2v15.5c3.4 0 6 .7 8 2.2m0-15.5c2-1.5 4.6-2.2 8-2.2v15.5c-3.4 0-6 .7-8 2.2m0-15.5v15.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
         <div>
-          <h1 class="text-lg font-bold text-white leading-tight">Librarr</h1>
+          <h1 class="app-wordmark text-lg font-bold text-white leading-tight">Librarr</h1>
           <p class="text-xs text-slate-400 hidden sm:block" data-i18n="header_subtitle">Self-hosted book manager</p>
         </div>
       </div>
@@ -136,10 +55,10 @@
           <span id="header-username"></span>
           <span id="header-role" class="px-1.5 py-0.5 rounded text-xs bg-slate-800 text-slate-500"></span>
         </span>
-        <button data-action="doLogout" id="logout-btn" class="hidden p-2 text-slate-400 hover:text-red-400 rounded-lg hover:bg-slate-800 transition-colors" data-i18n-title="sign_out" title="Sign out">
+        <button data-action="doLogout" id="logout-btn" class="hidden items-center gap-1.5 p-2 text-slate-400 hover:text-red-400 rounded-lg hover:bg-slate-800 transition-colors" data-i18n-title="sign_out" title="Sign out">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+          <span class="hidden md:inline text-xs font-medium" data-i18n="sign_out">Sign out</span>
         </button>
-        <button data-action="toggleLanguage" id="lang-toggle" class="p-2 text-xs font-bold text-slate-400 hover:text-indigo-400 rounded-lg hover:bg-slate-800 transition-colors">RU</button>
         <button data-action="switchTab" data-arg="settings" class="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors" data-i18n-title="nav_settings" title="Settings">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         </button>
@@ -873,6 +792,8 @@
   </main>
 </div>
 
+<script src="/static/js/i18n.js"></script>
 <script src="/static/js/app.js"></script>
+<script src="/static/js/ui-fx.js"></script>
 </body>
 </html>

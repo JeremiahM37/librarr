@@ -2,6 +2,7 @@ package api
 
 import (
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
@@ -231,7 +232,7 @@ func handleLoginTOTP(database *db.DB, sessions *SessionStore) http.HandlerFunc {
 // First user becomes admin. After that, registration requires either:
 //   - An admin session (admin creating users directly), OR
 //   - A valid invite code (self-registration with a code the admin shared).
-func handleRegister(database *db.DB, sessions *SessionStore) http.HandlerFunc {
+func handleRegister(cfg *config.Config, database *db.DB, sessions *SessionStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Username   string `json:"username"`
@@ -267,6 +268,15 @@ func handleRegister(database *db.DB, sessions *SessionStore) http.HandlerFunc {
 		role := "user"
 		if isFirstUser {
 			role = "admin"
+			// The first account becomes admin, so claiming it must not be
+			// open to the internet.
+			if !firstUserSetupAllowed(cfg, sessions, r) {
+				writeJSON(w, http.StatusForbidden, map[string]interface{}{
+					"success": false,
+					"error":   "First-run setup must be done from the local network, or with the API key (X-Api-Key) / legacy login when one is configured",
+				})
+				return
+			}
 		}
 
 		// After first user, require either admin session or valid invite code.
@@ -381,6 +391,12 @@ func handleAuthStatus(cfg *config.Config, database *db.DB, sessions *SessionStor
 		if cfg != nil && cfg.HasOIDC() {
 			resp["oidc_enabled"] = true
 			resp["oidc_provider_name"] = cfg.OIDCProviderName
+			if cfg.HasOIDCEmbed() {
+				if origin := httpOrigin(cfg.OIDCIssuer); origin != "" {
+					resp["oidc_embed"] = true
+					resp["oidc_embed_origin"] = origin
+				}
+			}
 		}
 
 		if username, _ := r.Context().Value(ctxUsername).(string); username != "" {
@@ -671,4 +687,24 @@ func handleLogout(sessions *SessionStore, database *db.DB) http.HandlerFunc {
 		setSessionCookie(w, r, "", -1)
 		writeJSON(w, http.StatusOK, map[string]interface{}{"success": true})
 	}
+}
+
+// firstUserSetupAllowed decides who may create the very first (admin)
+// account. With no authentication configured that is whoever LIBRARR_OPEN_ACCESS
+// allows; once an API key or legacy login exists, the caller must hold it.
+func firstUserSetupAllowed(cfg *config.Config, sessions *SessionStore, r *http.Request) bool {
+	if cfg == nil || (!cfg.HasAuth() && !cfg.HasAPIKey()) {
+		return cfg == nil || openAccessAllowed(cfg, r)
+	}
+	if cfg.HasAPIKey() {
+		if k := r.Header.Get("X-Api-Key"); k != "" && subtle.ConstantTimeCompare([]byte(k), []byte(cfg.APIKey)) == 1 {
+			return true
+		}
+	}
+	if cfg.HasAuth() {
+		if c, err := r.Cookie(sessionCookieName); err == nil && sessions.Valid(c.Value) {
+			return true
+		}
+	}
+	return false
 }

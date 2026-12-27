@@ -5,7 +5,7 @@ Thanks for your interest in contributing! Here's how to get started.
 ## Quick Start
 
 ```bash
-git clone https://github.com/JeremiahM37/librarr.git
+git clone https://github.com/jcraney143/librarr.git
 cd librarr
 go build -o librarr ./cmd/librarr/
 go test ./...
@@ -13,7 +13,7 @@ go test ./...
 
 ## Good First Issues
 
-Check the [good first issue](https://github.com/JeremiahM37/librarr/labels/good%20first%20issue) label for beginner-friendly tasks.
+Check the [good first issue](https://github.com/jcraney143/librarr/labels/good%20first%20issue) label for beginner-friendly tasks.
 
 ## How to Contribute
 
