@@ -382,12 +382,12 @@ func (d *DB) GetItems(mediaType string, limit, offset int) ([]models.LibraryItem
 	var err error
 	if mediaType != "" {
 		rows, err = d.db.Query(
-			"SELECT "+libraryItemColumns+" FROM library_items WHERE media_type = ? ORDER BY added_at DESC LIMIT ? OFFSET ?",
+			"SELECT "+libraryItemColumns+" FROM library_items WHERE media_type = ? ORDER BY added_at DESC, id DESC LIMIT ? OFFSET ?",
 			mediaType, limit, offset,
 		)
 	} else {
 		rows, err = d.db.Query(
-			"SELECT "+libraryItemColumns+" FROM library_items ORDER BY added_at DESC LIMIT ? OFFSET ?",
+			"SELECT "+libraryItemColumns+" FROM library_items ORDER BY added_at DESC, id DESC LIMIT ? OFFSET ?",
 			limit, offset,
 		)
 	}
@@ -396,6 +396,54 @@ func (d *DB) GetItems(mediaType string, limit, offset int) ([]models.LibraryItem
 	}
 	defer rows.Close()
 	return scanLibraryItems(rows)
+}
+
+// likePattern turns text typed in a filter box into a LIKE pattern that matches it literally
+// anywhere: % and _ in the text are not wildcards.
+func likePattern(q string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return "%" + r.Replace(strings.ToLower(strings.TrimSpace(q))) + "%"
+}
+
+// SearchItems returns one page of library items whose title or author contains
+// q (case-insensitive), optionally of one media type, newest first. An empty q
+// matches everything.
+func (d *DB) SearchItems(mediaType, q string, limit, offset int) ([]models.LibraryItem, error) {
+	if strings.TrimSpace(q) == "" {
+		return d.GetItems(mediaType, limit, offset)
+	}
+	pat := likePattern(q)
+	query := "SELECT " + libraryItemColumns + " FROM library_items WHERE (LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(author) LIKE ? ESCAPE '\\')"
+	args := []interface{}{pat, pat}
+	if mediaType != "" {
+		query += " AND media_type = ?"
+		args = append(args, mediaType)
+	}
+	query += " ORDER BY added_at DESC, id DESC LIMIT ? OFFSET ?"
+	args = append(args, limit, offset)
+	rows, err := d.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanLibraryItems(rows)
+}
+
+// CountSearchItems counts what SearchItems would return across all pages.
+func (d *DB) CountSearchItems(mediaType, q string) (int, error) {
+	if strings.TrimSpace(q) == "" {
+		return d.CountItems(mediaType)
+	}
+	pat := likePattern(q)
+	query := "SELECT COUNT(*) FROM library_items WHERE (LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(author) LIKE ? ESCAPE '\\')"
+	args := []interface{}{pat, pat}
+	if mediaType != "" {
+		query += " AND media_type = ?"
+		args = append(args, mediaType)
+	}
+	var count int
+	err := d.db.QueryRow(query, args...).Scan(&count)
+	return count, err
 }
 
 // CountItems counts library items, optionally filtered by media type.

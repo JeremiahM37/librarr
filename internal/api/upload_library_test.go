@@ -54,6 +54,7 @@ func newUploadEnv(t *testing.T) *uploadEnv {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/upload", s.handleUpload)
 	mux.HandleFunc("GET /api/library", s.handleLibrary)
+	mux.HandleFunc("GET /api/library/audiobooks", s.handleLibraryAudiobooks)
 	mux.HandleFunc("GET /api/library/{id}/file", s.handleLibraryFile)
 	mux.HandleFunc("GET /opds/download/{id}", s.handleOPDSDownload)
 	return &uploadEnv{t: t, h: authMiddleware(cfg, database, sessions, mux), cfg: cfg, db: database, session: token}

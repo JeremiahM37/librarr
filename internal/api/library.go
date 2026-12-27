@@ -68,28 +68,7 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	items, err := s.db.GetItems(mediaType, limit, offset)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Failed to load library items", err)
-		return
-	}
-
-	total, _ := s.db.CountItems(mediaType)
-
-	var jsonItems []map[string]interface{}
-	for _, item := range items {
-		jsonItems = append(jsonItems, db.ItemToJSON(item))
-	}
-	if jsonItems == nil {
-		jsonItems = []map[string]interface{}{}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"items":  jsonItems,
-		"total":  total,
-		"limit":  limit,
-		"offset": offset,
-	})
+	s.writeLocalLibrary(w, r, mediaType, 50)
 }
 
 // serveLocalLibraryByMediaType is the fallback used by /api/library/audiobooks
@@ -97,19 +76,44 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 // matches the ABS handler (items/total/page/pages) so the UI's existing
 // pagination code works against both code paths.
 func (s *Server) serveLocalLibraryByMediaType(w http.ResponseWriter, r *http.Request, mediaType string) {
-	const pageSize = 100
-	page := queryInt(r, "page", 1)
-	if page < 1 {
-		page = 1
-	}
-	offset := (page - 1) * pageSize
+	s.writeLocalLibrary(w, r, mediaType, 100)
+}
 
-	items, err := s.db.GetItems(mediaType, pageSize, offset)
+// libraryPaging reads the page a caller wants. "page" (1-based) with "limit" is
+// what the web UI sends; "offset" with "limit" is what older API clients send,
+// and still works. page is reported back either way.
+func libraryPaging(r *http.Request, defaultLimit int) (page, limit, offset int) {
+	limit = queryBoundedInt(r, "limit", defaultLimit, 1, 500)
+	if p := queryInt(r, "page", 0); p >= 1 {
+		if p > 1_000_000/limit {
+			p = 1_000_000 / limit
+		}
+		return p, limit, (p - 1) * limit
+	}
+	offset = queryBoundedInt(r, "offset", 0, 0, 1_000_000)
+	return offset/limit + 1, limit, offset
+}
+
+// writeLocalLibrary lists the library items kept in the database: one page,
+// optionally filtered by title or author (q). The answer carries both the
+// offset-style fields and page/pages, which is what the web UI's paging reads.
+func (s *Server) writeLocalLibrary(w http.ResponseWriter, r *http.Request, mediaType string, defaultLimit int) {
+	page, limit, offset := libraryPaging(r, defaultLimit)
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len(q) > 200 {
+		q = q[:200]
+	}
+
+	items, err := s.db.SearchItems(mediaType, q, limit, offset)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to load library items", err)
 		return
 	}
-	total, _ := s.db.CountItems(mediaType)
+	total, err := s.db.CountSearchItems(mediaType, q)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to load library items", err)
+		return
+	}
 
 	jsonItems := make([]map[string]interface{}, 0, len(items))
 	for _, item := range items {
@@ -117,14 +121,15 @@ func (s *Server) serveLocalLibraryByMediaType(w http.ResponseWriter, r *http.Req
 	}
 	pages := 0
 	if total > 0 {
-		pages = int(math.Ceil(float64(total) / float64(pageSize)))
+		pages = (total + limit - 1) / limit
 	}
-
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"items": jsonItems,
-		"total": total,
-		"page":  page,
-		"pages": pages,
+		"items":  jsonItems,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+		"page":   page,
+		"pages":  pages,
 	})
 }
 
