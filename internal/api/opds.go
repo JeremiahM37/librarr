@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -283,70 +281,7 @@ func (s *Server) handleOPDSSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleOPDSDownload(w http.ResponseWriter, r *http.Request) {
-	extendTransferDeadlines(w)
-	idStr := r.PathValue("id")
-	id, err := strconv.ParseInt(idStr, 10, 64)
-	if err != nil {
-		http.Error(w, "Invalid ID", http.StatusBadRequest)
-		return
-	}
-
-	// Find the item.
-	items, _ := s.db.GetItems("", 10000, 0)
-	for _, item := range items {
-		if item.ID == id {
-			if item.FilePath == "" {
-				http.Error(w, "File not found on disk", http.StatusNotFound)
-				return
-			}
-
-			// Resolve the real path to prevent path traversal via symlinks or DB tampering.
-			realPath, err := filepath.EvalSymlinks(item.FilePath)
-			if err != nil {
-				http.Error(w, "File not found on disk", http.StatusNotFound)
-				return
-			}
-
-			// Validate the file is within an allowed directory.
-			allowed := false
-			for _, dir := range []string{s.cfg.EbookDir, s.cfg.AudiobookDir, s.cfg.MangaDir, s.cfg.IncomingDir, s.cfg.MangaIncomingDir} {
-				if dir == "" {
-					continue
-				}
-				absDir, err := filepath.Abs(dir)
-				if err != nil {
-					continue
-				}
-				if strings.HasPrefix(realPath, absDir+string(filepath.Separator)) || realPath == absDir {
-					allowed = true
-					break
-				}
-			}
-			if !allowed {
-				http.Error(w, "Access denied", http.StatusForbidden)
-				return
-			}
-
-			if _, err := os.Stat(realPath); os.IsNotExist(err) {
-				http.Error(w, "File not found on disk", http.StatusNotFound)
-				return
-			}
-
-			fmtStr := strings.ToLower(strings.TrimPrefix(filepath.Ext(realPath), "."))
-			mime := formatMIMEs[fmtStr]
-			if mime == "" {
-				mime = "application/octet-stream"
-			}
-
-			w.Header().Set("Content-Type", mime)
-			w.Header().Set("Content-Disposition",
-				fmt.Sprintf("attachment; filename=%q", filepath.Base(realPath)))
-			http.ServeFile(w, r, realPath)
-			return
-		}
-	}
-
-	http.Error(w, "Item not found", http.StatusNotFound)
+	s.serveLibraryFile(w, r)
 }
 
 func (s *Server) handleOPDSOpenSearch(w http.ResponseWriter, r *http.Request) {

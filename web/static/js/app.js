@@ -1597,6 +1597,7 @@ function renderLibraryEbook(item, index) {
   return `
     <div class="book-card bg-slate-900 rounded-xl overflow-hidden border border-slate-800 hover:border-slate-600 relative group">
       ${coverHtml}
+      ${downloadButtonHtml(item)}
       <button data-action="deleteLibraryItem" data-id="${escapeHtml(item.id || '')}" data-type="book" data-title="${escapeHtml(item.title || '')}"
         class="absolute top-2 right-2 w-7 h-7 bg-red-600/80 hover:bg-red-500 text-white rounded-full text-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center" title="Remove from library">&#x2715;</button>
       <div class="p-3">
@@ -1622,6 +1623,7 @@ function renderLibraryAudiobook(item, index) {
   return `
     <div class="book-card bg-slate-900 rounded-xl overflow-hidden border border-slate-800 hover:border-slate-600 relative group">
       ${coverHtml}
+      ${downloadButtonHtml(item)}
       <button data-action="deleteLibraryItem" data-id="${escapeHtml(item.id || '')}" data-type="audiobook" data-title="${escapeHtml(item.title || '')}"
         class="absolute top-2 right-2 w-7 h-7 bg-red-600/80 hover:bg-red-500 text-white rounded-full text-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center" title="Remove from library">&#x2715;</button>
       <div class="p-3">
@@ -3115,6 +3117,189 @@ init();
 // ============================================================
 // EVENT DELEGATION
 // ============================================================
+// ============================================================
+// UPLOADS: drop books anywhere on the page, or use "Add books"
+// ============================================================
+// Files are sent one at a time to POST /api/upload, which checks them, stores
+// them in the library on the server and records a library item, so they show
+// up in the library, the OPDS feed and the download button on any device.
+const UPLOAD_EXTS = ['.epub', '.pdf', '.mobi', '.azw3', '.m4b', '.mp3', '.zip', '.rar'];
+const UPLOAD_MAX_BYTES = 500 * 1024 * 1024;   // keep in step with maxUploadSize on the server
+const uploadState = { queue: [], running: false, added: 0, lastType: '' };
+
+function uploadExtOf(name) {
+  const i = name.lastIndexOf('.');
+  return i < 0 ? '' : name.slice(i).toLowerCase();
+}
+
+// One row per file. Built with textContent: a file name is untrusted text.
+function uploadRow(entry) {
+  const li = document.createElement('li');
+  li.className = 'text-sm';
+  const top = document.createElement('div');
+  top.className = 'flex items-center justify-between gap-3';
+  const name = document.createElement('span');
+  name.className = 'truncate text-slate-200';
+  name.textContent = entry.file.name;
+  const status = document.createElement('span');
+  status.className = 'shrink-0 text-xs text-slate-400';
+  top.append(name, status);
+  const bar = document.createElement('div');
+  bar.className = 'h-1 mt-1 rounded bg-slate-800 overflow-hidden';
+  const fill = document.createElement('div');
+  fill.className = 'h-full bg-indigo-500 transition-all';
+  fill.style.width = '0%';
+  bar.append(fill);
+  li.append(top, bar);
+  entry.ui = { li, status, fill, bar };
+  return li;
+}
+
+function setUploadStatus(entry, text, kind, pct) {
+  const ui = entry.ui;
+  ui.status.textContent = text;
+  ui.status.className = 'shrink-0 text-xs ' + (kind === 'ok' ? 'text-emerald-400' : kind === 'warn' ? 'text-amber-400' : kind === 'error' ? 'text-red-400' : 'text-slate-400');
+  if (pct !== undefined) ui.fill.style.width = pct + '%';
+  if (kind === 'error') ui.fill.className = 'h-full bg-red-500';
+  if (kind === 'ok' || kind === 'warn') ui.fill.style.width = '100%';
+}
+
+function enqueueUploads(fileList) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  const panel = document.getElementById('upload-panel');
+  const list = document.getElementById('upload-list');
+  panel.classList.remove('hidden');
+  if (state.currentTab !== 'library' && typeof switchTab === 'function') switchTab('library');
+  for (const file of files) {
+    const entry = { file };
+    list.append(uploadRow(entry));
+    if (!UPLOAD_EXTS.includes(uploadExtOf(file.name))) {
+      setUploadStatus(entry, t('upload_unsupported'), 'error', 100);
+    } else if (file.size > UPLOAD_MAX_BYTES) {
+      setUploadStatus(entry, t('upload_too_large'), 'error', 100);
+    } else {
+      setUploadStatus(entry, t('upload_waiting'), 'info', 0);
+      uploadState.queue.push(entry);
+    }
+  }
+  runUploads();
+}
+
+function sendUpload(entry) {
+  return new Promise(resolve => {
+    const url = new URL('/api/upload', window.location.origin);
+    const key = getApiKey();
+    if (key) url.searchParams.set('apikey', key);
+    const body = new FormData();
+    body.append('file', entry.file, entry.file.name);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url.toString());
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = e => {
+      if (!e.lengthComputable) return;
+      const pct = Math.min(99, Math.round((e.loaded / e.total) * 100));
+      setUploadStatus(entry, t('upload_sending', { pct }), 'info', pct);
+      if (e.loaded >= e.total) setUploadStatus(entry, t('upload_processing'), 'info', 99);
+    };
+    xhr.onerror = () => { setUploadStatus(entry, t('upload_failed'), 'error', 100); resolve(); };
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText); } catch { /* not JSON: fall through to the status */ }
+      if (xhr.status === 401) {
+        showLoginModal();
+        setUploadStatus(entry, t('upload_failed'), 'error', 100);
+      } else if (xhr.status === 200 && data.success) {
+        uploadState.lastType = data.type || uploadState.lastType;
+        if (data.duplicate) {
+          setUploadStatus(entry, t('upload_duplicate'), 'warn');
+        } else {
+          uploadState.added += 1;
+          setUploadStatus(entry, t('upload_done'), 'ok');
+        }
+      } else {
+        setUploadStatus(entry, data.error || `${t('upload_failed')} (${xhr.status})`, 'error', 100);
+      }
+      resolve();
+    };
+    xhr.send(body);
+  });
+}
+
+async function runUploads() {
+  if (uploadState.running) return;
+  uploadState.running = true;
+  try {
+    while (uploadState.queue.length) await sendUpload(uploadState.queue.shift());
+  } finally {
+    uploadState.running = false;
+  }
+  if (uploadState.added > 0) {
+    showToast(t('upload_summary', { n: uploadState.added }), 'success');
+    // show the shelf the book landed on, newest first
+    const tab = uploadState.lastType === 'audiobook' ? 'audiobooks' : 'ebooks';
+    if (typeof switchLibraryTab === 'function') switchLibraryTab(tab);
+    loadStats();
+  }
+  uploadState.added = 0;
+}
+
+function clearUploads() {
+  if (uploadState.running) return;
+  document.getElementById('upload-list').replaceChildren();
+  document.getElementById('upload-panel').classList.add('hidden');
+}
+
+// Dragging files over the page shows the drop target; dropping anywhere adds them.
+(function initUploadDrop() {
+  const overlay = document.getElementById('upload-overlay');
+  if (!overlay) return;
+  let depth = 0;
+  const hasFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+  document.addEventListener('dragenter', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth += 1;
+    overlay.classList.remove('hidden');
+  });
+  document.addEventListener('dragover', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();                 // without this the browser refuses the drop
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  document.addEventListener('dragleave', e => {
+    if (!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if (depth === 0) overlay.classList.add('hidden');
+  });
+  document.addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();                 // otherwise the browser would open the file instead
+    depth = 0;
+    overlay.classList.add('hidden');
+    enqueueUploads(e.dataTransfer.files);
+  });
+})();
+
+// A book that lives on the server can be saved to the device you are using.
+function libraryFileUrl(id) {
+  const u = new URL(`/api/library/${encodeURIComponent(id)}/file`, window.location.origin);
+  const key = getApiKey();
+  if (key) u.searchParams.set('apikey', key);
+  return u.pathname + u.search;
+}
+
+function downloadButtonHtml(item) {
+  // only books stored by this server (numeric id, a file on disk); items listed from
+  // an external library such as Audiobookshelf have neither
+  if (!item.file_path || !/^\d+$/.test(String(item.id))) return '';
+  return `<a href="${escapeHtml(libraryFileUrl(item.id))}" download
+      class="absolute top-2 left-2 w-7 h-7 bg-indigo-600/80 hover:bg-indigo-500 text-white rounded-full opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity flex items-center justify-center"
+      title="${escapeHtml(t('download_book'))}" aria-label="${escapeHtml(t('download_book'))}">
+      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"/></svg>
+    </a>`;
+}
+
 // Replaces all inline on*= attributes so the UI runs under a strict
 // Content-Security-Policy (script-src 'self'). Markup declares intent via
 // data-action="..."; this explicit whitelist maps it to code — markup can
@@ -3158,6 +3343,8 @@ const CLICK_ACTIONS = {
   watchDiscoverAuthor: () => watchDiscoverAuthor(),
   browseDiscoverGenre: el => browseDiscoverGenre(el.dataset.genre),
   deleteLibraryItem: el => deleteLibraryItem(el.dataset.id, el.dataset.type, el.dataset.title),
+  pickUploadFiles: () => document.getElementById('upload-input').click(),
+  clearUploads: () => clearUploads(),
   goLibraryPage: el => goLibraryPage(+el.dataset.page),
   searchWishlistItem: el => searchWishlistItem(el.dataset.title, el.dataset.mediaType),
   deleteWishlistItem: el => deleteWishlistItem(+el.dataset.id),
@@ -3192,6 +3379,7 @@ document.addEventListener('click', e => {
 });
 
 const CHANGE_ACTIONS = {
+  uploadFilesChosen: el => { enqueueUploads(el.files); el.value = ''; },
   changeUserRole: el => changeUserRole(+el.dataset.id, el.value),
   toggleForeignLangFilter: () => toggleForeignLangFilter(),
   toggleRemoveTorrent: () => toggleRemoveTorrent(),

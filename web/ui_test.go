@@ -188,3 +188,64 @@ func TestLogoutLandsOnAFreshSignIn(t *testing.T) {
 		t.Error("auth.js no longer loads the sign-in frame with a forced fresh sign-in after ?signed_out=1")
 	}
 }
+
+// ---- uploading books ----
+
+// The upload script looks elements up by id and index.html wires its actions;
+// a drift would leave the Add books button or the drop zone silently dead.
+func TestUploadMarkupAndScriptAgree(t *testing.T) {
+	js, html := appJS(t), string(IndexHTML)
+	for _, id := range []string{"upload-input", "upload-panel", "upload-list", "upload-overlay"} {
+		if !regexp.MustCompile(`id="` + id + `"`).MatchString(html) {
+			t.Errorf("index.html has no #%s, which the upload script uses", id)
+		}
+		if !regexp.MustCompile(`getElementById\('` + id + `'\)`).MatchString(js) {
+			t.Errorf("app.js never looks up #%s; the markup is dead", id)
+		}
+	}
+	// every change handler the page declares exists
+	start := regexp.MustCompile(`(?m)^const CHANGE_ACTIONS = \{`).FindStringIndex(js)
+	if start == nil {
+		t.Fatal("could not locate CHANGE_ACTIONS")
+	}
+	end := regexp.MustCompile(`(?m)^\};`).FindStringIndex(js[start[1]:])
+	registry := js[start[1] : start[1]+end[0]]
+	for _, a := range uniqueMatches(`data-action-change="([A-Za-z0-9_]+)"`, html) {
+		if !regexp.MustCompile(`(?m)^\s*` + a + `\s*:`).MatchString(registry) {
+			t.Errorf("index.html declares data-action-change=%q but CHANGE_ACTIONS has no handler", a)
+		}
+	}
+}
+
+// Every text key the upload UI shows is defined.
+func TestUploadTextKeysExist(t *testing.T) {
+	i18n := staticFile(t, "js/i18n.js")
+	en := i18n[regexp.MustCompile(`(?m)^  en: \{`).FindStringIndex(i18n)[0]:]
+	keys := uniqueMatches(`t\('(upload_[a-z_]+|download_book)'`, appJS(t))
+	keys = append(keys, uniqueMatches(`data-i18n="(upload_[a-z_]+)"`, string(IndexHTML))...)
+	if len(keys) < 8 {
+		t.Fatalf("found only %d upload text keys; the scan is broken", len(keys))
+	}
+	for _, k := range keys {
+		if !regexp.MustCompile(`(?m)^    ` + k + `:`).MatchString(en) {
+			t.Errorf("the upload UI uses the text key %q but i18n.js does not define it", k)
+		}
+	}
+}
+
+// File names reach the page as text, never as markup: the upload list is built
+// with textContent. A file called <img onerror=...> must stay inert.
+func TestUploadListNeverUsesInnerHTMLForFileNames(t *testing.T) {
+	js := appJS(t)
+	from := regexp.MustCompile(`function uploadRow\(`).FindStringIndex(js)
+	to := regexp.MustCompile(`function enqueueUploads\(`).FindStringIndex(js)
+	if from == nil || to == nil || to[0] < from[0] {
+		t.Fatal("could not locate uploadRow")
+	}
+	if regexp.MustCompile(`innerHTML|insertAdjacentHTML|outerHTML`).MatchString(js[from[0]:to[0]]) {
+		t.Error("uploadRow must build the row with textContent, not HTML: file names are untrusted")
+	}
+	if !regexp.MustCompile(`name\.textContent = entry\.file\.name`).MatchString(js) {
+		t.Error("the file name should be set through textContent")
+	}
+}

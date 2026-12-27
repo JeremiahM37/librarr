@@ -9,7 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/JeremiahM37/librarr/internal/db"
 	"github.com/JeremiahM37/librarr/internal/download"
+	"github.com/JeremiahM37/librarr/internal/models"
+	"github.com/JeremiahM37/librarr/internal/organize"
 )
 
 // allowedUploadExts defines accepted file extensions for upload.
@@ -32,7 +35,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	// Enforce size limit.
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)
 
-	if err := r.ParseMultipartForm(maxUploadSize); err != nil {
+	if err := r.ParseMultipartForm(32 << 20); err != nil { // 32 MB held in memory; larger parts spill to disk
 		writeJSON(w, http.StatusBadRequest, map[string]interface{}{
 			"success": false,
 			"error":   "File too large or invalid multipart form (max 500MB)",
@@ -70,9 +73,26 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Save to temp file.
-	tmpDir := os.TempDir()
-	tmpFile, err := os.CreateTemp(tmpDir, "librarr-upload-*"+ext)
+	if mediaType != "ebook" && mediaType != "audiobook" {
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{
+			"success": false,
+			"error":   "media_type must be 'ebook' or 'audiobook'",
+		})
+		return
+	}
+
+	// Save under the file's own name in a private folder: the organizer keeps the file name it is
+	// given, so a random temp name would end up as the book's name in the library and on downloads.
+	tmpDir, err := os.MkdirTemp("", "librarr-upload-")
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]interface{}{
+			"success": false,
+			"error":   "Failed to create temp file",
+		})
+		return
+	}
+	defer os.RemoveAll(tmpDir)
+	tmpFile, err := os.Create(filepath.Join(tmpDir, safeUploadName(header.Filename, ext)))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]interface{}{
 			"success": false,
@@ -109,11 +129,22 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	username, _ := r.Context().Value(ctxUsername).(string)
-	title := r.FormValue("title")
-	author := r.FormValue("author")
+	title := strings.TrimSpace(r.FormValue("title"))
+	author := strings.TrimSpace(r.FormValue("author"))
+	if (title == "" || author == "") && mediaType == "ebook" && fileType != "archive" {
+		// A dropped file carries no form fields: read the title and author the book itself declares.
+		if meta := organize.ExtractEbookMetadata(tmpPath); meta.Title != "" || meta.Author != "" {
+			if title == "" {
+				title = meta.Title
+			}
+			if author == "" {
+				author = meta.Author
+			}
+		}
+	}
 	if title == "" {
 		// Use filename without extension as title.
-		title = strings.TrimSuffix(header.Filename, ext)
+		title = strings.TrimSuffix(filepath.Base(header.Filename), ext)
 	}
 
 	// Organize the file. An upload is librarr's own temp file, not a download
@@ -122,7 +153,11 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	var organizedPath string
 	var orgErr error
 
-	organizer := s.organizer.Moving()
+	// An upload only exists once it is stored in the library, so it is filed whatever FILE_ORG_ENABLED says:
+	// with organizing off the file would stay in the temporary folder and vanish when this request ends.
+	uploadCfg := *s.cfg
+	uploadCfg.FileOrgEnabled = true
+	organizer := organize.NewOrganizer(&uploadCfg).Moving()
 
 	switch mediaType {
 	case "ebook":
@@ -139,6 +174,10 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		organizedPath = tmpPath
 	}
 
+	if orgErr == nil && (mediaType == "ebook" || mediaType == "audiobook") && strings.HasPrefix(organizedPath, tmpDir+string(filepath.Separator)) {
+		orgErr = fmt.Errorf("the book could not be stored in the library (is the library folder configured?)")
+	}
+
 	status := "completed"
 	errMsg := ""
 	if orgErr != nil {
@@ -148,6 +187,38 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		organizedPath = tmpPath
 	}
 
+	// Make it part of the library: without a library item the book would sit on disk but never
+	// show in the library list, the OPDS feed or the download button.
+	itemID, duplicate := int64(0), false
+	if orgErr == nil && (mediaType == "ebook" || mediaType == "audiobook") {
+		item := &models.LibraryItem{
+			Title:        title,
+			Author:       author,
+			FilePath:     organizedPath,
+			OriginalPath: header.Filename,
+			FileSize:     written,
+			FileFormat:   strings.TrimPrefix(strings.ToLower(filepath.Ext(organizedPath)), "."),
+			MediaType:    mediaType,
+			Source:       "upload",
+			SourceID:     username,
+		}
+		outcome, addErr := s.db.AddItemWithOutcome(item)
+		switch {
+		case addErr != nil:
+			slog.Warn("upload: could not record the library item", "error", addErr)
+			orgErr, status, errMsg = addErr, "error", "The file was stored but could not be added to the library"
+		case !outcome.Inserted:
+			// the same book is already in the library: keep that one and drop the copy just filed
+			duplicate, itemID = true, outcome.ExistingID
+			if existing, gerr := s.db.GetItem(outcome.ExistingID); gerr == nil &&
+				db.NormalizeLibraryPath(existing.FilePath) != db.NormalizeLibraryPath(organizedPath) {
+				_ = os.Remove(organizedPath)
+			}
+		default:
+			itemID = outcome.ID
+		}
+	}
+
 	// Record in database.
 	s.db.SaveUpload(username, filepath.Base(organizedPath), header.Filename, mediaType, written, organizedPath, status, errMsg)
 
@@ -155,11 +226,14 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	s.db.LogActivity(username, "upload", header.Filename, fmt.Sprintf("Uploaded %s (%s, %d bytes)", header.Filename, mediaType, written))
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"success":  orgErr == nil,
-		"filename": filepath.Base(header.Filename),
-		"type":     mediaType,
-		"size":     written,
-		"error":    errMsg,
+		"success":   orgErr == nil,
+		"duplicate": duplicate,
+		"item_id":   itemID,
+		"title":     title,
+		"filename":  filepath.Base(header.Filename),
+		"type":      mediaType,
+		"size":      written,
+		"error":     errMsg,
 	})
 }
 
@@ -182,4 +256,32 @@ func (s *Server) handleListUploads(w http.ResponseWriter, r *http.Request) {
 		"limit":   limit,
 		"offset":  offset,
 	})
+}
+
+// safeUploadName turns a client-supplied file name into one that is safe to
+// create on disk: no directories, no control or reserved characters, bounded
+// length, and always the already-validated extension.
+func safeUploadName(name, ext string) string {
+	base := name
+	if i := strings.LastIndexAny(base, `/\`); i >= 0 {
+		base = base[i+1:]
+	}
+	base = strings.TrimSuffix(base, filepath.Ext(base))
+	var b strings.Builder
+	for _, r := range base {
+		switch {
+		case r < 0x20 || r == 0x7f, strings.ContainsRune(`<>:"|?*`, r):
+			b.WriteRune('_')
+		default:
+			b.WriteRune(r)
+		}
+	}
+	clean := strings.Trim(strings.TrimSpace(b.String()), ". ")
+	if len([]rune(clean)) > 150 {
+		clean = string([]rune(clean)[:150])
+	}
+	if clean == "" {
+		clean = "upload"
+	}
+	return clean + ext
 }

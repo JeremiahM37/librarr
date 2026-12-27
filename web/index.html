@@ -13,6 +13,13 @@
 <body class="bg-slate-950 text-slate-200 font-sans min-h-screen">
 
 <!-- Toast Container -->
+<div id="upload-overlay" class="hidden fixed inset-0 z-40 pointer-events-none flex items-center justify-center bg-slate-950/80 backdrop-blur-sm" aria-hidden="true">
+  <div class="border-2 border-dashed border-indigo-400 rounded-3xl px-12 py-14 text-center bg-slate-900/80">
+    <svg class="w-12 h-12 mx-auto mb-3 text-indigo-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M12 4v12m0-12l-4 4m4-4l4 4M4 20h16"/></svg>
+    <p class="text-xl font-semibold text-white" data-i18n="upload_drop">Drop books to add them to your library</p>
+    <p class="text-sm text-slate-400 mt-1" data-i18n="upload_drop_hint">EPUB, PDF, MOBI, AZW3, M4B, MP3, ZIP or RAR</p>
+  </div>
+</div>
 <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
 
 <!-- Discover Book Detail Modal -->
@@ -190,7 +197,21 @@
           <button data-action="switchLibraryTab" data-arg="audiobooks" class="lib-tab px-4 py-1.5 text-sm font-medium rounded-lg bg-slate-800 text-slate-400 hover:text-white transition-colors" data-ltab="audiobooks">Audiobooks</button>
           <button data-action="switchLibraryTab" data-arg="manga" class="lib-tab px-4 py-1.5 text-sm font-medium rounded-lg bg-slate-800 text-slate-400 hover:text-white transition-colors" data-ltab="manga">Manga</button>
         </div>
+        <div class="flex items-center gap-2">
+          <button data-action="pickUploadFiles" class="flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition-colors" title="Add books from your device">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v12m0-12l-4 4m4-4l4 4M4 20h16"/></svg>
+            <span data-i18n="upload_add">Add books</span>
+          </button>
+          <input type="file" id="upload-input" class="hidden" multiple accept=".epub,.pdf,.mobi,.azw3,.m4b,.mp3,.zip,.rar" data-action-change="uploadFilesChosen">
+        </div>
         <input type="text" id="library-search" class="bg-slate-900 border border-slate-700 rounded-lg px-4 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" placeholder="Filter library..." data-i18n-placeholder="library_filter_placeholder">
+      </div>
+      <div id="upload-panel" class="hidden mb-4 bg-slate-900 border border-slate-800 rounded-xl p-3" aria-live="polite">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-sm font-semibold text-white" data-i18n="upload_title">Adding books</h3>
+          <button data-action="clearUploads" class="text-xs text-slate-400 hover:text-white" data-i18n="upload_clear">Clear</button>
+        </div>
+        <ul id="upload-list" class="space-y-2"></ul>
       </div>
       <div id="library-empty" class="hidden text-center py-16">
         <h2 class="text-2xl font-bold text-white mb-2" data-i18n="library_empty">Your library is empty</h2>
