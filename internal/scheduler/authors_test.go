@@ -95,7 +95,7 @@ func TestCheckAuthors_DisabledDoesNothing(t *testing.T) {
 	ol := newFakeOpenLibrary(t, []olDoc{{Key: "/works/OL1W", Title: "X", Names: []string{"Test Author"}}})
 	database.AddMonitoredAuthor("Test Author", 1)
 	am := newTestMonitor(t, database, ol, false)
-	am.CheckAuthors()
+	am.CheckAuthors(t.Context())
 	if ol.calls.Load() != 0 {
 		t.Fatal("disabled monitor must not call Open Library")
 	}
@@ -275,11 +275,11 @@ func TestCheckAuthors_RespectsInterval(t *testing.T) {
 	am.now = func() time.Time { return base }
 	id, _ := database.AddMonitoredAuthor("A B", 7)
 
-	am.CheckAuthors()
+	am.CheckAuthors(t.Context())
 	if ol.calls.Load() != 1 {
 		t.Fatalf("first run should check once, got %d", ol.calls.Load())
 	}
-	am.CheckAuthors()
+	am.CheckAuthors(t.Context())
 	if ol.calls.Load() != 1 {
 		t.Fatalf("not due yet, should not check again; got %d", ol.calls.Load())
 	}
@@ -287,7 +287,7 @@ func TestCheckAuthors_RespectsInterval(t *testing.T) {
 	// the fake clock relative to what was stored).
 	a, _ := database.GetMonitoredAuthor(id)
 	am.now = func() time.Time { return a.LastChecked.Add(8 * 24 * time.Hour) }
-	am.CheckAuthors()
+	am.CheckAuthors(t.Context())
 	if ol.calls.Load() != 2 {
 		t.Fatalf("due again after the interval; got %d calls", ol.calls.Load())
 	}

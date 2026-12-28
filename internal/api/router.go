@@ -205,9 +205,8 @@ var coverMediaTypes = []string{"ebook", "audiobook"}
 
 // StartScheduler starts the background scheduler loop.
 func (s *Server) StartScheduler(ctx context.Context) {
-	// Start author monitor in a separate goroutine.
-	if s.authorMonitor != nil && s.cfg.AuthorMonitorEnabled {
-		go s.runAuthorMonitorLoop(ctx)
+	if s.authorMonitor != nil {
+		go s.authorMonitor.Start(ctx)
 	}
 	if s.wishlistClean != nil && s.cfg.WishlistCleanupEnabled {
 		go s.wishlistClean.Start(ctx)
@@ -224,29 +223,6 @@ func (s *Server) StartScheduler(ctx context.Context) {
 	// Scheduler.Start blocks until ctx is cancelled.
 	if s.scheduler != nil {
 		s.scheduler.Start(ctx)
-	}
-}
-
-// runAuthorMonitorLoop runs the author monitor on its configured interval.
-func (s *Server) runAuthorMonitorLoop(ctx context.Context) {
-	interval := time.Duration(s.cfg.AuthorCheckIntervalDays) * 24 * time.Hour
-	if interval < time.Hour {
-		interval = 7 * 24 * time.Hour
-	}
-
-	slog.Info("author monitor started", "interval", interval)
-
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			slog.Info("author monitor stopped")
-			return
-		case <-ticker.C:
-			s.authorMonitor.CheckAuthors()
-		}
 	}
 }
 
