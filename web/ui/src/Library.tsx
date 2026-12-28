@@ -171,7 +171,7 @@ function Card({
         </div>
         {item.abs_url && (
           <a
-            className="relative z-10"
+            className="relative z-10 block w-fit"
             href={item.abs_url}
             target="_blank"
             rel="noreferrer"
@@ -181,7 +181,7 @@ function Card({
         )}
         {item.kavita_url && (
           <a
-            className="relative z-10"
+            className="relative z-10 block w-fit"
             href={item.kavita_url}
             target="_blank"
             rel="noreferrer"
@@ -574,7 +574,11 @@ export function Library({
         />
       )}
       {pages > 1 && (
-        <nav id="library-pagination" aria-label={t("library_pages")}>
+        <nav
+          id="library-pagination"
+          aria-label={t("library_pages")}
+          className="flex flex-wrap items-center gap-x-3 mt-4"
+        >
           <button
             data-action="goLibraryPage"
             disabled={page <= 1}
