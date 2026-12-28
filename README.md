@@ -219,6 +219,10 @@ behind TLS.
 
 ### Authentication
 
+> **Until you set up a login, anyone who can reach Librarr's port has full admin access**
+> and can create the first account. Create the admin account right after installing, or set
+> the variables below, and don't expose the port to the internet before that.
+
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AUTH_USERNAME` | | Login username (enables session auth) |
