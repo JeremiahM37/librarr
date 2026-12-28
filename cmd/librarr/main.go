@@ -157,6 +157,8 @@ func main() {
 		IdleTimeout:  120 * time.Second,
 	}
 
+	warnIfOpen(cfg, database)
+
 	go func() {
 		slog.Info("listening", "port", cfg.Port, "url", fmt.Sprintf("http://0.0.0.0:%d", cfg.Port))
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -176,6 +178,19 @@ func main() {
 	}
 
 	slog.Info("shutdown complete")
+}
+
+// warnIfOpen says at startup that nothing protects this instance yet: with no
+// account and no configured credentials, every caller is an administrator.
+func warnIfOpen(cfg *config.Config, database *db.DB) {
+	if cfg.HasAuth() || cfg.HasAPIKey() {
+		return
+	}
+	if users, err := database.CountUsers(); err != nil || users > 0 {
+		return
+	}
+	slog.Warn("no login is set up: anyone who can reach this port has full admin access and can create the first account",
+		"fix", "open the web UI and create the admin account, or set AUTH_USERNAME and AUTH_PASSWORD")
 }
 
 // logImportPolicy states, once at startup, what happens to a torrent's files
