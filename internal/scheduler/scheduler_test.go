@@ -623,3 +623,25 @@ func TestWrongVolume(t *testing.T) {
 		}
 	}
 }
+
+func TestScheduler_Interval(t *testing.T) {
+	cases := []struct {
+		name    string
+		enabled bool
+		hours   int
+		want    time.Duration
+	}{
+		{"off", false, 6, 0},
+		{"on", true, 6, 6 * time.Hour},
+		{"unset", true, 0, 24 * time.Hour},
+		{"too large for a duration", true, 3_000_000, 24 * time.Hour},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := &Scheduler{cfg: &config.Config{SchedulerEnabled: c.enabled, SchedulerIntervalHours: c.hours}}
+			if got := s.interval(); got != c.want {
+				t.Fatalf("interval = %v, want %v", got, c.want)
+			}
+		})
+	}
+}

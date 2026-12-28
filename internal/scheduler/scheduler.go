@@ -43,6 +43,7 @@ type Scheduler struct {
 	searchMgr     wantedSearcher
 	downloadMgr   wantedDownloader
 	webhookSender *webhook.Sender
+	kick          chan struct{}
 
 	// now and sleep are swappable for tests.
 	now   func() time.Time
@@ -103,6 +104,7 @@ func NewScheduler(cfg *config.Config, database *db.DB, searchMgr *search.Manager
 		cfg:           cfg,
 		db:            database,
 		webhookSender: ws,
+		kick:          make(chan struct{}, 1),
 		now:           time.Now,
 		sleep:         sleepCtx,
 	}
@@ -130,29 +132,56 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// Start begins the scheduling loop. It blocks until ctx is cancelled.
-func (s *Scheduler) Start(ctx context.Context) {
-	if !s.cfg.SchedulerEnabled {
-		slog.Info("scheduler disabled")
-		return
+// Kick makes the loop reread its settings, as after a settings change. It
+// never blocks.
+func (s *Scheduler) Kick() {
+	select {
+	case s.kick <- struct{}{}:
+	default:
 	}
+}
 
+// interval is the time between two scans, or 0 when the scheduler is off.
+func (s *Scheduler) interval() time.Duration {
+	if !s.cfg.SchedulerEnabled {
+		return 0
+	}
 	interval := time.Duration(s.cfg.SchedulerIntervalHours) * time.Hour
 	if interval < time.Hour {
 		interval = 24 * time.Hour
 	}
+	return interval
+}
 
-	slog.Info("scheduler started", "interval", interval, "auto_download", s.cfg.SchedulerAutoDownload, "min_score", s.cfg.SchedulerMinScore, "auto_upgrade", s.cfg.AutoUpgradeEnabled)
+// Start scans the wanted list at the configured interval until ctx is
+// cancelled. It rereads the switch and the interval after a kick, so changing
+// them does not take a restart. The first scan comes one interval after the
+// scheduler is started or turned on; a scan already under way is not stopped.
+func (s *Scheduler) Start(ctx context.Context) {
+	var interval time.Duration
+	var last time.Time // the last scan, or when the scheduler was turned on
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for first := true; ; first = false {
+		if set := s.interval(); first || set != interval {
+			if interval == 0 {
+				last = time.Now()
+			}
+			interval = set
+			slog.Info("scheduler schedule set", "enabled", interval > 0, "interval", interval, "auto_download", s.cfg.SchedulerAutoDownload, "min_score", s.cfg.SchedulerMinScore, "auto_upgrade", s.cfg.AutoUpgradeEnabled)
+		}
+		timer.Stop()
+		if interval > 0 {
+			timer.Reset(time.Until(last.Add(interval)))
+		}
 
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	for {
 		select {
 		case <-ctx.Done():
 			slog.Info("scheduler stopped")
 			return
-		case <-ticker.C:
+		case <-s.kick:
+		case <-timer.C:
+			last = time.Now()
 			s.RunCtx(ctx)
 		}
 	}
