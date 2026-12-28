@@ -430,12 +430,19 @@ func (d *DirectDownloader) downloadFileAttempt(client *http.Client, fileURL, tit
 	}
 
 	// If we got an HTML response, try to find the actual download link.
-	if strings.Contains(contentType, "text/html") {
+	if strings.Contains(contentType, "text/html") || strings.Contains(contentType, "application/xhtml+xml") {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024)) // 2MB max for HTML
 		bodyStr := string(body)
 
 		if strings.Contains(bodyStr, "File not found") || strings.Contains(bodyStr, "Error</h1>") {
 			return "", 0, fmt.Errorf("file not found on server")
+		}
+
+		// Standard Ebooks serves a temporary download token via a meta refresh.
+		if strings.Contains(req.URL.Path, "/downloads/") && strings.HasSuffix(req.URL.Path, ".epub") {
+			if next := standardEbooksRefresh(req.URL, bodyStr); next != "" {
+				return d.downloadFileAttempt(client, next, title, progressFn, allowChallenge, userAgent, depth+1)
+			}
 		}
 
 		// Look for a GET link on the page.
@@ -952,4 +959,23 @@ func sanitizeFilename(name string, maxLen int) string {
 		name = "book"
 	}
 	return name
+}
+
+// Only accept a token for the same file and origin.
+func standardEbooksRefresh(current *url.URL, body string) string {
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(body))
+	if err != nil {
+		return ""
+	}
+	content := doc.Find(`meta[http-equiv="refresh"]`).First().AttrOr("content", "")
+	_, target, ok := strings.Cut(content, "url=")
+	if !ok {
+		return ""
+	}
+	next, err := current.Parse(strings.TrimSpace(target))
+	if err != nil || next.Scheme != current.Scheme || next.Host != current.Host || next.User != nil ||
+		next.Path != current.Path || next.Query().Get("download-token") == "" {
+		return ""
+	}
+	return next.String()
 }
