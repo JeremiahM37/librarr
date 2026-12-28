@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/JeremiahM37/librarr/internal/config"
 	"github.com/JeremiahM37/librarr/internal/db"
+	"github.com/JeremiahM37/librarr/internal/models"
 	"github.com/JeremiahM37/librarr/internal/organize"
 )
 
@@ -482,7 +484,9 @@ func TestImportMangaRejectsTraversalTorrentName(t *testing.T) {
 // fakeTorrentClient records post-import deletions so tests can assert whether
 // the payload was deleted along with the torrent record.
 type fakeTorrentClient struct {
-	deletes []deleteCall
+	deletes  []deleteCall
+	torrents []TorrentInfo
+	listErr  error
 }
 
 type deleteCall struct {
@@ -491,8 +495,16 @@ type deleteCall struct {
 }
 
 func (f *fakeTorrentClient) AddTorrent(string, string, string, string, string) error { return nil }
-func (f *fakeTorrentClient) GetTorrents(string) ([]TorrentInfo, error)               { return nil, nil }
 func (f *fakeTorrentClient) GetTorrentFiles(string) ([]TorrentFile, error)           { return nil, nil }
+func (f *fakeTorrentClient) GetTorrents(category string) ([]TorrentInfo, error) {
+	var out []TorrentInfo
+	for _, t := range f.torrents {
+		if t.Category == category {
+			out = append(out, t)
+		}
+	}
+	return out, f.listErr
+}
 func (f *fakeTorrentClient) DeleteTorrent(hash string, deleteFiles bool) error {
 	f.deletes = append(f.deletes, deleteCall{hash: hash, deleteFiles: deleteFiles})
 	return nil
@@ -659,6 +671,109 @@ func TestImportTorrentKeepingTorrentsAloneKeepsThePayload(t *testing.T) {
 	}
 	if !os.SameFile(payloadStat, importedStat) {
 		t.Error("library file should share the payload's data (hardlink)")
+	}
+}
+
+// pollOnce runs one watcher poll with the given torrents in the client and
+// waits for the imports it started.
+func pollOnce(t *testing.T, w *Watcher, client *fakeTorrentClient, torrents ...TorrentInfo) {
+	t.Helper()
+	client.torrents = torrents
+	w.checkCompleted()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		busy := false
+		w.processing.Range(func(_, _ any) bool {
+			busy = true
+			return false
+		})
+		if !busy {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("import did not finish")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func libraryItems(t *testing.T, w *Watcher) []models.LibraryItem {
+	t.Helper()
+	items, err := w.db.GetItems("", 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return items
+}
+
+func newPollFixture(t *testing.T, importMode string, removeAfterImport bool) (*Watcher, *fakeTorrentClient, string, TorrentInfo) {
+	t.Helper()
+	w, client, payload, info := newImportFixture(t, importMode, true, removeAfterImport)
+	w.cfg.QBCategory = "ebooks"
+	w.cfg.QBAudiobookCategory = "audiobooks"
+	w.cfg.QBMangaCategory = "manga"
+	info.Category = "ebooks"
+	return w, client, payload, info
+}
+
+// Removing a book and downloading the same torrent again must import it again,
+// without waiting for a restart to clear the imported marks.
+func TestSameTorrentIsImportedAgainAfterItLeftTheClient(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		importMode        string
+		removeAfterImport bool
+	}{
+		{"removed after import", config.ImportModeMove, true},
+		{"kept, then removed by hand", config.ImportModeHardlink, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, client, payload, info := newPollFixture(t, tc.importMode, tc.removeAfterImport)
+
+			pollOnce(t, w, client, info)
+			items := libraryItems(t, w)
+			if len(items) != 1 {
+				t.Fatalf("items after the first download = %d, want 1", len(items))
+			}
+
+			if err := w.db.DeleteItem(items[0].ID); err != nil {
+				t.Fatal(err)
+			}
+			pollOnce(t, w, client)
+
+			if err := os.WriteFile(payload, []byte("book payload"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			pollOnce(t, w, client, info)
+			if got := len(libraryItems(t, w)); got != 1 {
+				t.Errorf("items after downloading it again = %d, want 1", got)
+			}
+		})
+	}
+}
+
+// A torrent that stays in the client is imported once: a book removed from the
+// library must not come back on the next poll, nor after a failed listing.
+func TestTorrentKeptInTheClientIsImportedOnce(t *testing.T) {
+	w, client, _, info := newPollFixture(t, config.ImportModeHardlink, false)
+
+	pollOnce(t, w, client, info)
+	items := libraryItems(t, w)
+	if len(items) != 1 {
+		t.Fatalf("items after the download = %d, want 1", len(items))
+	}
+	if err := w.db.DeleteItem(items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+
+	pollOnce(t, w, client, info)
+	client.listErr = errors.New("client unreachable")
+	pollOnce(t, w, client)
+	client.listErr = nil
+	pollOnce(t, w, client, info)
+
+	if got := len(libraryItems(t, w)); got != 0 {
+		t.Errorf("items after more polls = %d, want 0", got)
 	}
 }
 
