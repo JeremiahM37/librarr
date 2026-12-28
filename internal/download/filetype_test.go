@@ -53,6 +53,8 @@ func TestContentMatchesExtension(t *testing.T) {
 	mobi := writeFile(t, "x.mobi", mobiBytes())
 	epub := makeEPUB(t, "application/epub+zip")
 	fakeEpub := makeEPUB(t, "application/zip") // zip wearing an .epub name
+	djvu := writeFile(t, "x.djvu", []byte("AT&TFORM\x00\x00\x10\x00DJVMDIRM"))
+	fb2 := writeFile(t, "x.fb2", []byte(`<?xml version="1.0" encoding="utf-8"?><FictionBook>`))
 	unknown := writeFile(t, "x.epub", []byte("\x00\x01\x02\x03 not a known format"))
 
 	tests := []struct {
@@ -72,6 +74,8 @@ func TestContentMatchesExtension(t *testing.T) {
 		{"m4b ok", m4b, ".m4b", true},
 		{"mobi ok", mobi, ".mobi", true},
 		{"azw3 shares mobi family", mobi, ".azw3", true},
+		{"djvu mislabeled pdf", djvu, ".pdf", false},
+		{"fb2 mislabeled epub", fb2, ".epub", false},
 		{"unknown signature allowed", unknown, ".epub", true},
 	}
 	for _, tt := range tests {

@@ -128,9 +128,9 @@ Findings are grouped by severity. **Fixed** indicates a code change is present o
 
 | | |
 |---|---|
-| **Files** | `internal/api/upload.go`, `internal/download/direct.go` |
+| **Files** | `internal/api/upload.go`, `internal/download/filetype.go` |
 | **Scenario** | Malicious file with allowed extension but wrong content. |
-| **Fix** | **Fixed** — upload handler verifies magic bytes via `download.DetectFileExtension` and rejects extension/content mismatches. |
+| **Fix** | **Fixed** — upload handler verifies magic bytes via `download.ContentMatchesExtension` and rejects extension/content mismatches. |
 
 ### M5: TOTP brute force
 
