@@ -304,6 +304,10 @@ func (d *DB) migrate() error {
 		}
 	}
 
+	if err := d.createTorrentReports(); err != nil {
+		return fmt.Errorf("migration failed: %w", err)
+	}
+
 	// Additive migrations — add columns that may not exist on databases
 	// created by older versions of the schema. Run AFTER the CREATE TABLE
 	// migrations so the target tables already exist; otherwise the ALTER
