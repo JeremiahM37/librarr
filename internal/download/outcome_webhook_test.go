@@ -155,6 +155,46 @@ func TestRemovedTorrentReportsWebhookWhenRedownloaded(t *testing.T) {
 	})
 }
 
+func TestTorrentReportsAcrossRestartsAndRetries(t *testing.T) {
+	cfg := &config.Config{IncomingDir: t.TempDir(), QBCategory: "librarr"}
+	_, database := newNZBTestWatcher(t, cfg)
+	sender, received := webhookReceiver(t)
+	client := &fakeTorrentClient{}
+	poll := func(w *Watcher, state string) {
+		client.torrents = nil
+		if state != "" {
+			client.torrents = []TorrentInfo{{Name: "Dune", Hash: "abc", Category: "librarr", State: state}}
+		}
+		w.checkCompleted()
+	}
+	start := func() *Watcher {
+		w := NewWatcher(cfg, database, client, nil, organize.NewOrganizer(cfg), nil, nil)
+		w.SetWebhookSender(sender)
+		return w
+	}
+
+	w := start()
+	poll(w, "error")
+	expectOutcome(t, received, webhook.EventDownloadFailed, "abc", "ebook")
+	poll(w, "")
+
+	// Downloaded again after a restart: the removal is remembered.
+	w = start()
+	poll(w, "error")
+	expectOutcome(t, received, webhook.EventDownloadFailed, "abc", "ebook")
+
+	// Retrying in the client without removing it does not repeat the failure.
+	poll(w, "downloading")
+	poll(w, "error")
+	poll(start(), "error")
+	expectNoOutcome(t, received)
+
+	// Removed while Librarr was not running.
+	poll(start(), "")
+	poll(start(), "missingFiles")
+	expectOutcome(t, received, webhook.EventDownloadFailed, "abc", "ebook")
+}
+
 func TestTorrentFailureWebhook(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -173,7 +213,7 @@ func TestTorrentFailureWebhook(t *testing.T) {
 			_, database := newNZBTestWatcher(t, cfg)
 			sender, received := webhookReceiver(t)
 			if tt.imported {
-				if err := database.LogEvent("torrent_import", "Dune", "", nil, "abc"); err != nil {
+				if _, err := database.MarkTorrentReported("abc", "torrent_import"); err != nil {
 					t.Fatal(err)
 				}
 			}

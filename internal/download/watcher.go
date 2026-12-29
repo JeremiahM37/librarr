@@ -34,8 +34,6 @@ type Watcher struct {
 
 	processing    sync.Map // hash -> struct{}, tracks in-progress imports
 	imported      sync.Map // hash -> struct{}, tracks imported torrents still in the client
-	failed        sync.Map // hash -> struct{}, tracks torrents already checked for a failure
-	rearmed       sync.Map // hash -> struct{}, tracks torrents that left the client and may report again
 	processingNZB sync.Map // nzo_id -> struct{}, tracks in-progress NZB imports
 }
 
@@ -45,25 +43,35 @@ func (w *Watcher) SetWebhookSender(ws *webhook.Sender) {
 	w.webhooks = ws
 }
 
-// reportOutcome logs a download's final event and sends it to the webhooks.
-// Each download is reported once, including across restarts: a torrent kept in
-// the client for seeding is seen again by every new process. Pass repeat=true
-// when the torrent has left the client and been downloaded again.
-func (w *Watcher) reportOutcome(eventType string, event webhook.EventType, id, name, mediaType, message string, repeat bool) {
-	reported := false
-	if !repeat {
-		var err error
-		reported, err = w.db.HasEvent(eventType, id)
-		if err != nil {
-			slog.Warn("failed to look up download event", "event", eventType, "id", id, "error", err)
-		}
-	}
+// logOutcome adds a download's final event to the activity log.
+func (w *Watcher) logOutcome(eventType, id, name, message string) {
 	if err := w.db.LogEvent(eventType, name, message, nil, id); err != nil {
 		slog.Warn("failed to log download event", "event", eventType, "id", id, "error", err)
 	}
+}
+
+// reportNZB logs an NZB's outcome and sends it to the webhooks, once per NZB.
+func (w *Watcher) reportNZB(eventType string, event webhook.EventType, id, name, mediaType, message string) {
+	reported, err := w.db.HasEvent(eventType, id)
+	if err != nil {
+		slog.Warn("failed to look up download event", "event", eventType, "id", id, "error", err)
+	}
+	w.logOutcome(eventType, id, name, message)
 	if !reported {
 		notifyDownload(w.webhooks, event, id, name, mediaType, message)
 	}
+}
+
+// markTorrentReported reports whether this is the first time a torrent in the
+// client reaches this outcome. The marks are stored, because a torrent kept for
+// seeding is seen again by every new process, and dropped once the torrent
+// leaves the client.
+func (w *Watcher) markTorrentReported(hash, eventType string) bool {
+	first, err := w.db.MarkTorrentReported(hash, eventType)
+	if err != nil {
+		slog.Warn("failed to mark torrent outcome as reported", "event", eventType, "hash", hash, "error", err)
+	}
+	return first
 }
 
 // reportTorrentFailure reports a torrent the client can no longer finish.
@@ -74,25 +82,19 @@ func (w *Watcher) reportTorrentFailure(t TorrentInfo, mediaType string) {
 	case "missingFiles":
 		reason = "its files are missing"
 	default:
-		w.failed.Delete(t.Hash)
 		return
 	}
-	if _, seen := w.failed.LoadOrStore(t.Hash, struct{}{}); seen {
+	// Move mode takes the payload of an imported torrent away.
+	if imported, err := w.db.TorrentReported(t.Hash, "torrent_import"); err != nil || imported {
 		return
 	}
-	_, rearmed := w.rearmed.Load(t.Hash)
-	if !rearmed {
-		if imported, err := w.db.HasEvent("torrent_import", t.Hash); err == nil && imported {
-			// Move mode takes the payload of an imported torrent away.
-			return
-		}
-		if reported, err := w.db.HasEvent("download_failed", t.Hash); err == nil && reported {
-			return
-		}
+	if !w.markTorrentReported(t.Hash, "download_failed") {
+		return
 	}
 	slog.Warn("torrent download failed", "name", t.Name, "hash", t.Hash, "type", mediaType, "state", t.State)
-	w.reportOutcome("download_failed", webhook.EventDownloadFailed, t.Hash, t.Name, mediaType,
-		fmt.Sprintf("'%s' failed: %s", t.Name, reason), rearmed)
+	message := fmt.Sprintf("'%s' failed: %s", t.Name, reason)
+	w.logOutcome("download_failed", t.Hash, t.Name, message)
+	notifyDownload(w.webhooks, webhook.EventDownloadFailed, t.Hash, t.Name, mediaType, message)
 }
 
 var errTorrentContentPending = errors.New("torrent content pending synchronization")
@@ -190,26 +192,20 @@ func (w *Watcher) checkCompleted() {
 	}
 }
 
-// forgetRemoved clears the imported and failed marks of torrents that are no
-// longer in the client, and rearms them so a later re-download reports its
-// outcome again. The marks only stop a torrent that stays there from being
-// imported or reported on every poll; if the same torrent is downloaded again
-// later, it must be imported and reported again.
+// forgetRemoved clears the imported and reported marks of torrents that are no
+// longer in the client. The marks only stop a torrent that stays there from
+// being imported or reported on every poll; if the same torrent is downloaded
+// again later, it must be imported and reported again.
 func (w *Watcher) forgetRemoved(listed map[string]struct{}) {
 	w.imported.Range(func(hash, _ any) bool {
 		if _, ok := listed[hash.(string)]; !ok {
 			w.imported.Delete(hash)
-			w.rearmed.Store(hash, struct{}{})
 		}
 		return true
 	})
-	w.failed.Range(func(hash, _ any) bool {
-		if _, ok := listed[hash.(string)]; !ok {
-			w.failed.Delete(hash)
-			w.rearmed.Store(hash, struct{}{})
-		}
-		return true
-	})
+	if err := w.db.ForgetTorrentReports(listed); err != nil {
+		slog.Warn("failed to clear reported torrents", "error", err)
+	}
 }
 
 // readyForImport reports whether a torrent's files are complete on disk.
@@ -292,9 +288,11 @@ func (w *Watcher) importTorrent(t TorrentInfo, mediaType string) {
 	w.imported.Store(t.Hash, struct{}{})
 
 	// Log the import.
-	_, rearmed := w.rearmed.LoadAndDelete(t.Hash)
-	w.reportOutcome("torrent_import", webhook.EventDownloadComplete, t.Hash, t.Name, mediaType,
-		fmt.Sprintf("Imported %s from torrent", mediaType), rearmed)
+	message := fmt.Sprintf("Imported %s from torrent", mediaType)
+	w.logOutcome("torrent_import", t.Hash, t.Name, message)
+	if w.markTorrentReported(t.Hash, "torrent_import") {
+		notifyDownload(w.webhooks, webhook.EventDownloadComplete, t.Hash, t.Name, mediaType, message)
+	}
 }
 
 // sabHistoryLimit bounds how many SABnzbd history entries we scan per poll.
@@ -345,8 +343,8 @@ func (w *Watcher) checkCompletedNZB() {
 			if err := w.db.MarkNZBJobImported(slot.NzoID); err != nil {
 				slog.Warn("failed to mark failed NZB job resolved", "nzo_id", slot.NzoID, "error", err)
 			}
-			w.reportOutcome("download_failed", webhook.EventDownloadFailed, slot.NzoID, slot.Name, mediaType,
-				fmt.Sprintf("'%s' failed: %s", slot.Name, slot.FailMessage), false)
+			w.reportNZB("download_failed", webhook.EventDownloadFailed, slot.NzoID, slot.Name, mediaType,
+				fmt.Sprintf("'%s' failed: %s", slot.Name, slot.FailMessage))
 		}
 	}
 }
@@ -384,8 +382,8 @@ func (w *Watcher) importNZB(slot SABnzbdHistorySlot, mediaType string) {
 	if err := w.db.MarkNZBJobImported(slot.NzoID); err != nil {
 		slog.Warn("failed to mark NZB job imported", "nzo_id", slot.NzoID, "error", err)
 	}
-	w.reportOutcome("nzb_import", webhook.EventDownloadComplete, slot.NzoID, slot.Name, mediaType,
-		fmt.Sprintf("Imported %s from SABnzbd", mediaType), false)
+	w.reportNZB("nzb_import", webhook.EventDownloadComplete, slot.NzoID, slot.Name, mediaType,
+		fmt.Sprintf("Imported %s from SABnzbd", mediaType))
 }
 
 // resolveNZBPath returns the local path of a completed SABnzbd download. It
