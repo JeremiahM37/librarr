@@ -452,6 +452,11 @@ func (s *Server) registerCurationRoutes() {
 	s.mux.HandleFunc("DELETE /api/release-profiles/{id}", requireAdmin(s.handleDeleteReleaseProfile))
 }
 
+// WebhookSender returns the sender that delivers to the configured webhooks.
+func (s *Server) WebhookSender() *webhook.Sender {
+	return s.webhookSender
+}
+
 // registerAdminRoutes wires settings, integration tests, imports/exports,
 // webhooks, the scheduler, backups, and the admin dashboard.
 func (s *Server) registerAdminRoutes() {

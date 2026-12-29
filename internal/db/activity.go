@@ -23,6 +23,16 @@ func (d *DB) LogEvent(eventType, title, detail string, libraryItemID *int64, job
 	return err
 }
 
+// HasEvent reports whether an event of this type was logged for a job.
+func (d *DB) HasEvent(eventType, jobID string) (bool, error) {
+	var found bool
+	err := d.db.QueryRow(
+		"SELECT EXISTS(SELECT 1 FROM activity_log WHERE event_type = ? AND job_id = ?)",
+		eventType, jobID,
+	).Scan(&found)
+	return found, err
+}
+
 // GetActivity returns recent activity, newest first.
 func (d *DB) GetActivity(limit, offset int) ([]models.ActivityEvent, error) {
 	rows, err := d.db.Query(

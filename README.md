@@ -806,6 +806,14 @@ arrive by other routes are linked on the next pass by title and author.
 | DELETE | `/api/webhooks/{id}` | Delete webhook |
 | POST | `/api/webhooks/test` | Test webhook delivery |
 
+`download_complete` and `download_failed` are sent once a direct, torrent or NZB download has been imported or has failed. Generic webhooks get these fields in `extra`, so another app can match the result to its request:
+
+| Field | Description |
+|-------|-------------|
+| `id` | The `job_id` or `nzo_id` returned by `/api/download`, or the torrent hash |
+| `name` | Release name |
+| `media_type` | `ebook`, `audiobook` or `manga` |
+
 ### Admin
 
 | Method | Path | Description |
