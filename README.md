@@ -569,7 +569,7 @@ values saved there persist in `settings.json` and override the environment.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `SCHEDULER_ENABLED` | `false` | Search monitored wanted items in the background |
-| `SCHEDULER_INTERVAL_HOURS` | `24` | Hours between passes |
+| `SCHEDULER_INTERVAL_HOURS` | `24` | Hours between passes; a restart does not start the wait again |
 | `SCHEDULER_AUTO_DOWNLOAD` | `false` | Grab the best acceptable release (otherwise only notify) |
 | `SCHEDULER_MIN_SCORE` | `70` | Minimum match confidence (0-100); the profile ranks what passes |
 | `SCHEDULER_ITEM_DELAY_SECONDS` | `5` | Pause between two items that hit the sources |
